@@ -277,6 +277,94 @@ canvas {
   display: none;
 }
 
+.game-wrap:fullscreen #fullscreen-btn,
+.game-wrap:-webkit-full-screen #fullscreen-btn {
+  top: 14px;
+  right: 14px;
+  opacity: 0.55;
+}
+
+.game-wrap:fullscreen #fullscreen-btn:hover,
+.game-wrap:-webkit-full-screen #fullscreen-btn:hover {
+  opacity: 1;
+}
+
+/* マッチメイキングモーダル */
+#mm-modal {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(8, 11, 24, 0.93);
+  border-radius: 8px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+#mm-modal h2 {
+  margin: 0 0 10px;
+  color: #ff6b6b;
+  font-size: clamp(18px, 4vw, 24px);
+}
+
+#mm-modal p {
+  margin: 0 0 10px;
+  color: #d5dcf0;
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 620px;
+  text-align: center;
+}
+
+.mm-status {
+  display: flex;
+  justify-content: space-between;
+  width: min(440px, 92%);
+  margin: 8px 0 12px;
+  font-size: 12px;
+  color: #aeb9d8;
+}
+
+.mm-progress {
+  width: min(440px, 92%);
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.mm-progress-bar {
+  height: 100%;
+  background: #ff6b6b;
+  width: 0%;
+  transition: width 0.3s;
+}
+
+.mm-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.mm-row button {
+  padding: 8px 20px;
+  border: 1px solid rgba(255, 107, 107, 0.5);
+  border-radius: 7px;
+  background: rgba(255, 107, 107, 0.1);
+  color: #ff6b6b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mm-row button:hover {
+  background: rgba(255, 107, 107, 0.25);
+}
+
 #pw-new-room-btn:hover,
 #pw-copy-btn:hover {
   background: rgba(255, 209, 102, 0.22);
@@ -653,6 +741,21 @@ body.story-boss #story-feathers {
         </button>
         <button id="pw-cancel-btn">← 戻ってやり直す</button>
       </div>
+      <div id="mm-modal" class="net-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mm-title">
+        <h2 id="mm-title">誰かとプレイ - マッチング中</h2>
+        <p id="mm-desc" aria-live="polite">待機中のプレイヤーを探しています…</p>
+        <div class="mm-status">
+          <span id="mm-status-text">接続準備中</span>
+          <span id="mm-countdown" style="float:right">--</span>
+        </div>
+        <div class="mm-progress" style="margin-top:8px;">
+          <div id="mm-progress-bar" style="width:0%;"></div>
+        </div>
+        <p id="mm-hint" style="margin-top:10px; font-size:12px; color:#cdbfe6;">キャンセルするには X キーまたは「戻る」を押してください</p>
+        <div class="mm-row">
+          <button id="mm-cancel-btn" type="button">← 戻る</button>
+        </div>
+      </div>
       <div id="story-link-modal" role="dialog" aria-modal="true" aria-labelledby="story-link-title">
         <p id="story-link-chapter" class="story-link-chapter"></p>
         <h2 id="story-link-title">別次元へ</h2>
@@ -863,7 +966,9 @@ const CONTROL_ACTIONS = [
 
 const DEFAULT_CONTROLS = {
   p1: { left: "a", right: "d", up: "w", down: "s", jump: "Space", weak: "f", strong: "g", special: "e", shield: "r", grab: "q" },
-  p2: { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", jump: ";", weak: "Enter", strong: "/", special: ",", shield: ".", grab: "Shift" }
+  p2: { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", jump: ";", weak: "Enter", strong: "/", special: ",", shield: ".", grab: "Shift" },
+  p3: { left: "j", right: "l", up: "i", down: "k", jump: "u", weak: "7", strong: "8", special: "9", shield: "0", grab: "-" },
+  p4: { left: "y", right: "n", up: "h", down: "b", jump: "t", weak: "m", strong: ",", special: ".", shield: "/", grab: ";" }
 };
 
 const P1_PRESETS = [
@@ -874,7 +979,9 @@ const P1_PRESETS = [
 
 const controls = {
   p1: Object.assign({}, DEFAULT_CONTROLS.p1),
-  p2: Object.assign({}, DEFAULT_CONTROLS.p2)
+  p2: Object.assign({}, DEFAULT_CONTROLS.p2),
+  p3: Object.assign({}, DEFAULT_CONTROLS.p3),
+  p4: Object.assign({}, DEFAULT_CONTROLS.p4)
 };
 
 const settings = {
@@ -2995,6 +3102,43 @@ function drawAvatar(x, y, w, h, fighter, color, facing = 1, isStone = false, eye
     // 焼き目（ほんのり）
     ctx.strokeStyle = "rgba(90, 40, 20, .5)"; ctx.lineWidth = Math.max(1, w * .014);
     ctx.beginPath(); ctx.moveTo(-w * .1, h * .09); ctx.lineTo(w * .16, h * .06); ctx.stroke();
+    // カルビフォロワー：後ろについてくるカルビたち（小さく描画）
+    if (fighter.style === "duo" && this.meatFollowers) {
+      const mf = this.meatFollowers;
+      for (let i = 0; i < mf.length; i++) {
+        const f = mf[i];
+        ctx.save();
+        ctx.translate(f.x, f.y + Math.sin(f.bob) * 2);
+        ctx.scale(.55, .55);
+        ctx.rotate(Math.sin(f.bob * .5) * .15);
+        const mw = w * .3, mh = h * .3;
+        const cooked = f.cooked;
+        // 赤身
+        const mGrad = ctx.createLinearGradient(-mw*.18, -mh*.16, mw*.26, mh*.18);
+        if (cooked) {
+          mGrad.addColorStop(0, "#a54a2a"); mGrad.addColorStop(.55, "#7a3a1f"); mGrad.addColorStop(1, "#5a2a15");
+        } else {
+          mGrad.addColorStop(0, "#e8606e"); mGrad.addColorStop(.55, "#c93f52"); mGrad.addColorStop(1, "#a92f45");
+        }
+        ctx.fillStyle = mGrad;
+        ctx.beginPath();
+        ctx.moveTo(-mw*.18, -mh*.15);
+        ctx.quadraticCurveTo(mw*.1, -mh*.22, mw*.27, -mh*.08);
+        ctx.quadraticCurveTo(mw*.33, mh*.03, mw*.24, mh*.15);
+        ctx.quadraticCurveTo(mw*.02, mh*.24, -mw*.16, mh*.13);
+        ctx.quadraticCurveTo(-mw*.25, mh*.0, -mw*.18, -mh*.15);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = cooked ? "#5a2a15" : "#7f2033"; ctx.lineWidth = Math.max(1, lw); ctx.stroke();
+        // 脂身
+        ctx.strokeStyle = cooked ? "rgba(210, 180, 140, .7)" : "rgba(255, 240, 232, .9)";
+        ctx.lineWidth = Math.max(1.2, w * .03);
+        ctx.beginPath();
+        ctx.moveTo(-mw*.2, -mh*.13);
+        ctx.quadraticCurveTo(mw*.08, -mh*.2, mw*.26, -mh*.06);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     ctx.restore();
     ctx.restore(); return;
   }
@@ -3472,7 +3616,7 @@ class Player {
     this.limit = 0;
     this.moveLabel = "";
     this.moveLabelTimer = 0;
-    this.keys = side === 0 ? controls.p1 : controls.p2;
+    this.keys = side === 0 ? controls.p1 : side === 1 ? controls.p2 : side === 2 ? controls.p3 : controls.p4;
     this.stocks = 3;
     this.respawn();
   }
@@ -3480,7 +3624,12 @@ class Player {
   static updateColors(list) {
     if (!list || list.length < 2) { for (const p of list || []) p.color = p.fighter.color; return; }
     const mirror = list[0].fighter === list[1].fighter;
-    for (const p of list) p.color = p.side === 1 && mirror ? p.fighter.altColor : p.fighter.color;
+    for (const p of list) {
+      if (mirror && p.side === 1) p.color = p.fighter.altColor;
+      else if (mirror && p.side === 2) p.color = p.fighter.color; // 3Pは1Pと同じ色（ミラー時）
+      else if (mirror && p.side === 3) p.color = p.fighter.altColor; // 4Pは2Pと同じ色（ミラー時）
+      else p.color = p.fighter.color;
+    }
   }
   get alive() { return this.stocks > 0; }
   respawn() {
@@ -3488,6 +3637,7 @@ class Player {
     this.w = (this.fighter.bodyW || 34) * this.fighter.size; this.h = (this.fighter.bodyH || 46) * this.fighter.size;
     this.gumVertical = false; this.gumCrush = null; this.gumCrushUsed = false; this.warpsUsed = 0;
     this.meatRaw = 0; this.meatGrilled = 0; this.meatFlash = 0;
+    this.meatFollowers = []; // 後ろについてくるカルビたち {x, y, cooked, bob, angle}
     this.netInit = false; this.netTargetX = undefined; this.netTargetY = undefined;
     this.netCorrX = 0; this.netCorrY = 0;
     this.poisonTimer = 0; this.poisonTick = 0; this.burnTimer = 0; this.burnTick = 0; this.eatTimer = 0;
@@ -3641,6 +3791,8 @@ class Player {
     if (this.rikaHappy > 0) this.rikaHappy--;
     if (this.meatFlash > 0) this.meatFlash--;
     if (this.eatTimer > 0) this.eatTimer--;
+    // カルビフォロワー：プレイヤーの後ろについてくる
+    this.updateMeatFollowers();
     // 食中毒（生カルビ）: 一定間隔で継続ダメージ
     if (this.poisonTimer > 0 && this.alive) {
       this.poisonTimer--;
@@ -3895,6 +4047,25 @@ class Player {
     this.updateAttack(opponent);
     this.moveAndCollide(this.special ? this.special.data.gravityScale : 1);
   }
+
+  // カルビフォロワー：プレイヤーの後ろについてくる（ピクミン風）
+  updateMeatFollowers() {
+    const followers = this.meatFollowers;
+    if (!followers || !followers.length) return;
+    const targetX = this.x + this.w / 2 - this.facing * (this.w * 1.5);
+    const targetY = this.y + this.h * 0.55;
+    const followSpeed = 0.18;
+    for (let i = 0; i < followers.length; i++) {
+      const f = followers[i];
+      // ボビング（上下に浮く）
+      f.bob += 0.15;
+      // プレイヤーに向かって少しずつ移動（遅れてついてくる）
+      f.x += (targetX - f.x) * followSpeed * (1 + i * 0.15);
+      f.y += (targetY + Math.sin(f.bob) * 4 - f.y) * followSpeed * (1 + i * 0.15);
+      // 後ろに並ぶようオフセット
+      f.x -= this.facing * (i * 10);
+    }
+  }
   startGrab() {
     if (!this.onGround || this.grabCooldown > 0 || this.attackTimer > 0 || this.special || this.specialEndlag > 0 || this.smashCharge || this.shieldBroken) return false;
     resetEyebrowStreak(this);
@@ -4141,6 +4312,7 @@ class Player {
         return false;
       }
       this.meatRaw = (this.meatRaw || 0) + 1; this.meatFlash = 20;
+      this.meatFollowers.push({ x: this.x + this.w / 2, y: this.y + this.h / 2, cooked: false, bob: Math.random() * Math.PI * 2, angle: 0 });
       this.showMoveLabel(`カルビ注文！（生×${this.meatRaw}）`);
       spawnParticles(this.x + this.w / 2, this.y + this.h * .4, "#ffd7a0", 8, 3, 3, .02);
       playSfx("hit", .55);
@@ -4150,6 +4322,8 @@ class Player {
         return false;
       }
       this.meatRaw--; this.meatGrilled = (this.meatGrilled || 0) + 1; this.meatFlash = 26;
+      // 生のフォロワーを1つ焼き状態に変える（古い順）
+      for (const f of this.meatFollowers) { if (!f.cooked) { f.cooked = true; break; } }
       this.showMoveLabel(`カルビ焼き！（焼×${this.meatGrilled}）`);
       spawnParticles(this.x + this.w / 2, this.y + this.h * .5, "#ff9a3a", 12, 4, 3, -.03);
       spawnParticles(this.x + this.w / 2, this.y + this.h * .5, "#ffe17a", 8, 3, 3, -.04);
@@ -4161,6 +4335,11 @@ class Player {
         return false;
       }
       if (cooked) this.meatGrilled--; else this.meatRaw--;
+      // フォロワーからも削除（焼き優先）
+      const idx = cooked
+        ? this.meatFollowers.findLastIndex(f => f.cooked)
+        : this.meatFollowers.findIndex(f => !f.cooked);
+      if (idx >= 0) this.meatFollowers.splice(idx, 1);
       this.meatFlash = 18;
       spawnProjectile(this, {
         speed: 9.2, vy: -2.4, grav: .18, size: 11, life: 100, special: true,
@@ -5639,7 +5818,44 @@ function drawFighterProps(p) {
         ctx.beginPath(); ctx.arc(bx - 2.5, by - 3, 2, 0, Math.PI * 2); ctx.fill();
       }
     } else if (d.charlieDash) {
-      // チャーリーダッシュ：スピード線と小さな相棒
+      // チャーリーダッシュ：ピクミン3のチャーリー風・腕を上下に振る走り
+      const armSwing = Math.sin((p.special.frame || 0) * 0.55) * 14;
+      const bodyLean = Math.sin((p.special.frame || 0) * 0.55) * 0.12;
+      ctx.save();
+      ctx.translate(cx, p.y + p.h * 0.5);
+      ctx.rotate(bodyLean * p.facing);
+      // チャーリーの体（宇宙服・小さめ）
+      ctx.fillStyle = "#2b3a5a";
+      drawRoundRect(-p.w * .14, p.h * .1, p.w * .28, p.h * .32, 3); ctx.fill();
+      ctx.strokeStyle = "#b7a98b"; ctx.lineWidth = Math.max(1, lw); ctx.stroke();
+      ctx.fillStyle = "#8fbfff";
+      drawRoundRect(-p.w * .08, p.h * .16, p.w * .16, p.h * .12, 3); ctx.fill();
+      ctx.fillStyle = "#f2c7a5";
+      ctx.beginPath(); ctx.arc(0, p.h * .02, p.w * .13, 0, Math.PI * 2); ctx.fill();
+      // 腕を上下に振る（ピクミン3のチャーリー走り）
+      ctx.strokeStyle = "#2b3a5a"; ctx.lineWidth = Math.max(2, lw * 1.5); ctx.lineCap = "round";
+      const armLen = p.w * .45;
+      // 左腕
+      ctx.beginPath();
+      ctx.moveTo(-p.w * .12, p.h * .18);
+      ctx.lineTo(-p.w * .12 - armLen * .5, p.h * .18 + armSwing * .6);
+      ctx.stroke();
+      // 右腕
+      ctx.beginPath();
+      ctx.moveTo(p.w * .12, p.h * .18);
+      ctx.lineTo(p.w * .12 + armLen * .5, p.h * .18 - armSwing * .6);
+      ctx.stroke();
+      // 足
+      ctx.beginPath();
+      ctx.moveTo(-p.w * .08, p.h * .42);
+      ctx.lineTo(-p.w * .08, p.h * .55 + Math.abs(armSwing) * .15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(p.w * .08, p.h * .42);
+      ctx.lineTo(p.w * .08, p.h * .55 + Math.abs(armSwing) * .15);
+      ctx.stroke();
+      ctx.restore();
+      // スピード線
       ctx.strokeStyle = "rgba(255, 210, 120, .85)"; ctx.lineWidth = 3; ctx.lineCap = "round";
       for (let k = 0; k < 4; k++) {
         const yy = p.y + 8 + k * 10;
@@ -5647,7 +5863,7 @@ function drawFighterProps(p) {
       }
       ctx.fillStyle = "#ffe17a"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
       ctx.lineWidth = 3; ctx.strokeStyle = "#3a2200";
-      ctx.strokeText("チャーリー！", cx, p.y - 12); ctx.fillText("チャーリー！", cx, p.y - 12);
+      ctx.strokeText("チャーリー！", cx, p.y - 14); ctx.fillText("チャーリー！", cx, p.y - 14);
     } else if (d.slideDash && p.special.slideX !== undefined) {
       ctx.strokeStyle = "rgba(192,57,43,.8)"; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.moveTo(p.special.slideX, p.special.slideY - 40); ctx.lineTo(cx, feet); ctx.stroke();
@@ -5946,6 +6162,23 @@ let netGuestRetryTimer = null;
 let netGuestRetryCount = 0;
 let pwDisconnectReturnToTitle = false;
 
+// ---------- 誰かとプレイ（マッチメイキング） ----------
+let mmWs = null;
+let mmStatus = "idle"; // idle | waiting | matched | error | cancelled
+let mmRoomId = null;
+let mmStartTime = 0;
+let mmTimer = null;
+let mmMyFighter = 0;
+let mmMyStage = 0;
+let mmMyName = "";
+
+const mmModal = document.getElementById("mm-modal");
+const mmCancelBtn = document.getElementById("mm-cancel-btn");
+const mmDesc = document.getElementById("mm-desc");
+const mmStatusText = document.getElementById("mm-status-text");
+const mmProgressBar = document.getElementById("mm-progress-bar");
+const mmCountdown = document.getElementById("mm-countdown");
+
 const pwModal = document.getElementById("pw-modal");
 const pwInput = document.getElementById("pw-input");
 const pwConnectBtn = document.getElementById("pw-submit-btn");
@@ -6143,36 +6376,161 @@ function hidePasswordModal() {
   pwModal.style.display = "none";
 }
 
-function startOnlineConnect() {
-  const pw = pwInput.value.trim();
-  if (!pw) {
-    setOnlineStatus("error", "合言葉を入力してください。");
-    return;
-  }
-  if ([...pw].length > 24) {
-    setOnlineStatus("error", "合言葉は24文字以内で入力してください。");
-    return;
-  }
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    setOnlineStatus("error", "インターネットに接続されていません。接続を確認して再接続してください。");
-    return;
-  }
-  if (window.isSecureContext === false) {
-    setOnlineStatus("error", "オンライン対戦にはHTTPSが必要です。https://のURL、または開発時はlocalhostで開いてください。");
-    return;
-  }
-  if (typeof RTCPeerConnection === "undefined") {
-    setOnlineStatus("error", "このブラウザーではWebRTCが使えません。最新版のブラウザーで開いてください。");
-    return;
-  }
-  if (typeof Peer === "undefined") {
-    setOnlineStatus("error", "PeerJSを読み込めませんでした。接続を確認してページを再読み込みしてください。");
-    return;
-  }
+// ---------- 誰かとプレイ（マッチメイキング） ----------
+function startOnlineMatchmaking() {
+  if (mmStatus !== "idle") return;
+  netMode = true;
   closeNet();
-  setOnlineStatus("connecting", "PeerJSサーバーに接続し、同じ合言葉の部屋を探しています…");
+  netRole = null;
+  mmStatus = "waiting";
+  mmStartTime = Date.now();
+  mmRoomId = null;
+  mmMyFighter = resolveFighterIndex(selectedFighters[0]);
+  mmMyStage = selectedStage;
+  mmMyName = (document.getElementById("pw-name-input") && document.getElementById("pw-name-input").value.trim()) || "プレイヤー";
 
-  const roomId = roomIdFromPassword(pw);
+  mmModal.hidden = false;
+  mmDesc.textContent = "待機中のプレイヤーを探しています…";
+  mmStatusText.textContent = "マッチメイキングサーバーに接続中…";
+  mmProgressBar.style.width = "0%";
+  mmCountdown.textContent = "--";
+
+  mmConnect();
+
+  mmTimer = setInterval(() => {
+    const elapsed = Math.min(60, Math.floor((Date.now() - mmStartTime) / 1000));
+    mmCountdown.textContent = `${60 - elapsed}秒`;
+    mmProgressBar.style.width = `${(elapsed / 60) * 100}%`;
+    if (elapsed >= 60) {
+      stopOnlineMatchmaking();
+      mmDesc.textContent = "マッチングタイムアウト。もう一度お試しください。";
+      setTimeout(() => { mmModal.hidden = true; mmStatus = "idle"; }, 2000);
+    }
+  }, 1000);
+}
+
+function stopOnlineMatchmaking() {
+  if (mmTimer) { clearInterval(mmTimer); mmTimer = null; }
+  if (mmWs) { try { mmWs.close(); } catch (e) {} mmWs = null; }
+  mmStatus = "idle";
+  mmRoomId = null;
+  mmModal.hidden = true;
+}
+
+function mmConnect() {
+  // プレビュー環境ではポート番号がホスト名に含まれる（例: 8080-xxx.e2b.app）
+  // mmサーバーは8081ポートなので、ホスト名からsandboxIdを抽出してポートを置き換える
+  let wsUrl;
+  const hostname = window.location.hostname;
+  if (hostname.includes("e2b.app")) {
+    const parts = hostname.split("-");
+    const sandboxId = parts.slice(1).join("-");
+    const wsPort = "8081";
+    wsUrl = "wss://" + wsPort + "-" + sandboxId + "/mm";
+  } else {
+    wsUrl = (window.location.protocol === "https:" ? "wss:" : "ws:") + "//" + window.location.hostname + ":8081/mm";
+  }
+  try {
+    mmWs = new WebSocket(wsUrl);
+    mmWs.onopen = () => {
+      mmStatusText.textContent = "サーバーに接続しました。マッチング待機中…";
+      mmSend({ type: "join", fighter: mmMyFighter, stage: mmMyStage, name: mmMyName });
+    };
+    mmWs.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "waiting") {
+          mmStatusText.textContent = `待機中…（${msg.players || 1}人待機中）`;
+        } else if (msg.type === "matched") {
+          mmRoomId = msg.roomId;
+          const role = msg.role;
+          mmStatus = "matched";
+          stopOnlineMatchmaking();
+          startOnlineConnect(msg.roomId, role);
+        } else if (msg.type === "error") {
+          mmStatusText.textContent = "エラー: " + (msg.message || "不明なエラー");
+          mmStatus = "error";
+          setTimeout(() => { stopOnlineMatchmaking(); }, 2000);
+        }
+      } catch (err) {}
+    };
+    mmWs.onerror = () => {
+      mmStatusText.textContent = "サーバー接続に失敗しました。";
+      mmStatus = "error";
+      setTimeout(() => { stopOnlineMatchmaking(); }, 2000);
+    };
+    mmWs.onclose = () => {
+      mmWs = null;
+      if (mmStatus === "waiting") {
+        mmStatusText.textContent = "サーバーとの接続が切れました。";
+      }
+    };
+  } catch (e) {
+    mmStatusText.textContent = "WebSocketが利用できません。";
+    mmStatus = "error";
+    setTimeout(() => { stopOnlineMatchmaking(); }, 2000);
+  }
+}
+
+function mmSend(obj) {
+  if (mmWs && mmWs.readyState === WebSocket.OPEN) {
+    mmWs.send(JSON.stringify(obj));
+  }
+}
+
+function startOnlineConnect(roomId = null, mmRole = null) {
+  if (roomId) {
+    // マッチメイキングから直接部屋ID指定で接続
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOnlineStatus("error", "インターネットに接続されていません。");
+      return;
+    }
+    if (window.isSecureContext === false) {
+      setOnlineStatus("error", "オンライン対戦にはHTTPSが必要です。");
+      return;
+    }
+    if (typeof RTCPeerConnection === "undefined") {
+      setOnlineStatus("error", "このブラウザーではWebRTCが使えません。");
+      return;
+    }
+    if (typeof Peer === "undefined") {
+      setOnlineStatus("error", "PeerJSを読み込めませんでした。");
+      return;
+    }
+    closeNet();
+    setOnlineStatus("connecting", `部屋に接続中…（${roomId}）`);
+  } else {
+    const pw = pwInput.value.trim();
+    if (!pw) {
+      setOnlineStatus("error", "合言葉を入力してください。");
+      return;
+    }
+    if ([...pw].length > 24) {
+      setOnlineStatus("error", "合言葉は24文字以内で入力してください。");
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOnlineStatus("error", "インターネットに接続されていません。接続を確認して再接続してください。");
+      return;
+    }
+    if (window.isSecureContext === false) {
+      setOnlineStatus("error", "オンライン対戦にはHTTPSが必要です。https://のURL、または開発時はlocalhostで開いてください。");
+      return;
+    }
+    if (typeof RTCPeerConnection === "undefined") {
+      setOnlineStatus("error", "このブラウザーではWebRTCが使えません。最新版のブラウザーで開いてください。");
+      return;
+    }
+    if (typeof Peer === "undefined") {
+      setOnlineStatus("error", "PeerJSを読み込めませんでした。接続を確認してページを再読み込みしてください。");
+      return;
+    }
+    closeNet();
+    setOnlineStatus("connecting", "PeerJSサーバーに接続し、同じ合言葉の部屋を探しています…");
+  }
+
+  const finalRoomId = roomId || roomIdFromPassword(pwInput.value.trim());
+  const roomId = finalRoomId;
   const myFighter = resolveFighterIndex(selectedFighters[0]);
   const myWasRandom = selectedFighters[0] === RANDOM_INDEX;
   const myStageChoice = selectedStage;
@@ -6203,8 +6561,12 @@ function startOnlineConnect() {
     if (netPeer !== peer) return;
     clearNetConnectTimeout();
     becameHost = true;
-    netRole = "host";
-    setOnlineStatus("waiting", `部屋を作成しました。相手待ち（合言葉: ${pw}）。友達に合言葉を伝えてください。60秒でタイムアウトします。`, false, true);
+    netRole = mmRole || "host";
+    if (roomId && mmRole) {
+      setOnlineStatus("waiting", `マッチング成立！部屋に参加しました（部屋: ${roomId}）。相手の対戦設定を待っています…`, false, true);
+    } else {
+      setOnlineStatus("waiting", `部屋を作成しました。相手待ち（合言葉: ${pw}）。友達に合言葉を伝えてください。60秒でタイムアウトします。`, false, true);
+    }
     setNetConnectTimeout(60000, "60秒以内に相手が来ませんでした。合言葉を確認して再接続するか、新しい部屋を作ってください。", null, peer);
   });
 
@@ -6483,7 +6845,7 @@ function serializeOnlineState() {
       rh: p.rikaHappy > 0 ? p.rikaHappy : 0,
       fl: p.flying ? 1 : 0,
       fa: p.floatActive ? 1 : 0,
-      mr: p.meatRaw || 0, mg: p.meatGrilled || 0, pz: p.poisonTimer || 0, bn: p.burnTimer || 0, et: p.eatTimer || 0,
+      mr: p.meatRaw || 0, mg: p.meatGrilled || 0, mf: p.meatFollowers ? p.meatFollowers.map(f => ({ cooked: f.cooked })) : [], pz: p.poisonTimer || 0, bn: p.burnTimer || 0, et: p.eatTimer || 0,
       s: p.stocks,
       iv: p.invincible,
       dv: p.dodgeInvincible,
@@ -6584,6 +6946,9 @@ function applyOnlineState(msg) {
       p.flying = !!s.fl;
       p.floatActive = !!s.fa;
       p.meatRaw = s.mr || 0; p.meatGrilled = s.mg || 0;
+p.meatFollowers = (s.mf || []).map((f, i) => ({
+  x: p.x + p.w / 2, y: p.y + p.h / 2, cooked: !!f.cooked, bob: i * 0.7, angle: 0
+}));
       p.poisonTimer = s.pz || 0; p.burnTimer = s.bn || 0; p.eatTimer = s.et || 0;
       p.invincible = s.iv; p.dodgeInvincible = s.dv; p.dodgeTimer = s.dt;
       p.shieldActive = !!s.sh; p.shieldHP = s.sp2; p.shieldBroken = !!s.sb;
@@ -6738,6 +7103,12 @@ pwCancelBtn.addEventListener("click", () => {
   }
 });
 
+mmCancelBtn.addEventListener("click", () => {
+  stopOnlineMatchmaking();
+  netMode = false;
+  screen = "title";
+});
+
 // ---------- 入力・メニュー管理 ----------
 const input = { pressed: Object.create(null) };
 let rebindingTarget = null;
@@ -6751,6 +7122,14 @@ function normalizeKey(k) {
 
 window.addEventListener("keydown", e => {
   if (pwModal.style.display === "flex" || isStoryLinkOpen()) return;
+  if (mmModal && !mmModal.hidden) {
+    if (k === "Backspace" || k === "x") {
+      stopOnlineMatchmaking();
+      netMode = false;
+      screen = "title";
+    }
+    return;
+  }
   getAudio(); // ユーザー操作のタイミングで効果音を有効化
   const k = normalizeKey(e.key);
   // 隠しキャラ解禁：キャラ選択画面でローマ字の名前を入力
@@ -6817,6 +7196,7 @@ window.addEventListener("blur", () => {
   for (const k of Object.keys(input)) { if (k !== "pressed") input[k] = false; }
   input.pressed = Object.create(null);
 });
+}
 
 let screen = "title";
 let titleCursor = 0;
@@ -6824,7 +7204,13 @@ let vsCPU = false;
 let trainingMode = false;
 let cpuLevel = 1;
 let players = [];
-let selectedFighters = [0, RANDOM_INDEX];
+let selectedFighters = [0, RANDOM_INDEX, RANDOM_INDEX, RANDOM_INDEX];
+let cpuLevels = [1, 1, 1, 1];
+let matchPlayerCount = 2; // 1〜4
+let matchCpuCount = 0; // 0〜3
+let matchItemMode = true; // アイテムオン/オフ
+let matchStock = 3; // ストック数
+let matchTime = 0; // 秒（0でタイム制なし）
 let selectTurn = 0;
 let selectedStage = 0;
 let camX = 0, camY = 0;
@@ -9524,12 +9910,26 @@ function resolveFighterIndex(sel) {
 
 function startMatch() {
   loadStage(selectedStage);
-  const p1 = resolveFighterIndex(selectedFighters[0]);
-  const p2 = resolveFighterIndex(selectedFighters[1]);
-  players = [
-    new Player(280, p1, 0, selectedFighters[0] === RANDOM_INDEX, false, cpuLevel, false),
-    new Player(560, p2, 1, selectedFighters[1] === RANDOM_INDEX, vsCPU || trainingMode, cpuLevel, trainingMode)
-  ];
+  // プレイ人数：人間 + CPU の合計
+  const humanCount = Math.max(1, matchPlayerCount - matchCpuCount);
+  const cpuCount = Math.min(matchCpuCount, matchPlayerCount - humanCount);
+  const total = humanCount + cpuCount;
+
+  // 4人までの開始X位置（画面に分散）
+  const startXs = [450];
+  if (total >= 2) startXs.push(280, 560);
+  if (total >= 3) startXs.push(200, 700);
+  if (total >= 4) startXs = [180, 420, 660, 900 - 180];
+
+  players = [];
+  for (let i = 0; i < total; i++) {
+    const isCpu = i >= humanCount;
+    const fIdx = resolveFighterIndex(selectedFighters[i] !== undefined ? selectedFighters[i] : RANDOM_INDEX);
+    const isRandom = (selectedFighters[i] || RANDOM_INDEX) === RANDOM_INDEX;
+    const lvl = isCpu ? (cpuLevels[i] || 1) : 1;
+    players.push(new Player(startXs[i], fIdx, i, isRandom, isCpu, lvl, false));
+  }
+
   Player.updateColors(players);
   for (const player of players) player.prepareForCountdown();
   effects = [];
@@ -9629,12 +10029,25 @@ function moveStageCursor(idx, dir) {
 function cycleCPUMode() {
   if (trainingMode) {
     trainingMode = false; vsCPU = false;
-  } else if (!vsCPU) {
-    vsCPU = true; cpuLevel = 1;
-  } else if (cpuLevel < 3) {
-    cpuLevel++;
+    matchPlayerCount = 2; matchCpuCount = 0;
+  } else if (!vsCPU && matchPlayerCount === 2 && matchCpuCount === 0) {
+    // 2P人間 → 1P vs CPU1
+    matchPlayerCount = 2; matchCpuCount = 1; vsCPU = true; cpuLevel = 1;
+  } else if (vsCPU && matchPlayerCount === 2 && matchCpuCount === 1) {
+    matchCpuCount = 2; cpuLevel = 1;
+  } else if (vsCPU && matchPlayerCount === 2 && matchCpuCount === 2) {
+    matchCpuCount = 3; cpuLevel = 1;
+  } else if (vsCPU && matchPlayerCount === 2 && matchCpuCount === 3) {
+    // 1P vs CPU3 → 2P vs CPU1
+    matchPlayerCount = 3; matchCpuCount = 1; cpuLevel = 1;
+  } else if (vsCPU && matchPlayerCount === 3 && matchCpuCount === 1) {
+    matchCpuCount = 2; cpuLevel = 1;
+  } else if (vsCPU && matchPlayerCount === 3 && matchCpuCount === 2) {
+    // 3P vs CPU1 → 4人人間
+    matchPlayerCount = 4; matchCpuCount = 0; vsCPU = false; cpuLevel = 1;
   } else {
-    trainingMode = true; vsCPU = true;
+    // 4人人間 → 2P人間に戻る
+    matchPlayerCount = 2; matchCpuCount = 0; vsCPU = false; cpuLevel = 1;
   }
 }
 
@@ -9757,6 +10170,7 @@ function updateSettingsMenu() {
 
 function updateMenus() {
   if (screen === "password" || screen === "storyLink") return;
+  if (mmStatus === "waiting" || mmStatus === "matched") return;
   if (screen === "storyMenu") { updateStoryMenu(); return; }
   if (screen === "storyScene") { updateStoryScene(); return; }
   if (screen === "storyResult") { updateStoryResult(); return; }
@@ -9809,52 +10223,68 @@ function updateMenus() {
       return;
     }
     if (input.pressed["x"]) {
-      if (selectTurn === 1 && !trainingMode && !netMode) selectTurn = 0;
+      if (selectTurn > 0 && !trainingMode && !netMode) selectTurn--;
       else { netMode = false; screen = "title"; }
       return;
     }
     if (mouseClick && mouseClick.x >= 22 && mouseClick.x <= 122 && mouseClick.y >= 24 && mouseClick.y <= 60) {
-      if (selectTurn === 1 && !trainingMode && !netMode) selectTurn = 0;
+      if (selectTurn > 0 && !trainingMode && !netMode) selectTurn--;
       else { netMode = false; screen = "title"; }
       return;
     }
     if (!netMode && input.pressed["Tab"]) {
       cycleCPUMode();
-      if (trainingMode && selectTurn === 1) selectTurn = 0;
+      if (trainingMode && selectTurn > 0) selectTurn = Math.max(0, selectTurn - 1);
     }
     if (!netMode && mouseClick && mouseClick.x >= 600 && mouseClick.x <= 875 && mouseClick.y >= 22 && mouseClick.y <= 64) {
       cycleCPUMode();
-      if (trainingMode && selectTurn === 1) selectTurn = 0;
+      if (trainingMode && selectTurn > 0) selectTurn = Math.max(0, selectTurn - 1);
       return;
     }
 
-    const p1Move = { left: "a", right: "d", up: "w", down: "s" };
-    const p2Move = { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown" };
+    // プレイヤー別の移動キー（4人対応）
+    const pMove = [
+      { left: "a", right: "d", up: "w", down: "s" },
+      { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown" },
+      { left: "j", right: "l", up: "i", down: "k" },
+      { left: "y", right: "n", up: "h", down: "b" }
+    ];
     const cur = selectedFighters[selectTurn];
-    const allowBoth = selectTurn === 0 ? netMode : vsCPU;
+    const humanPlayers = matchPlayerCount - matchCpuCount;
 
-    const leftTrig = selectTurn === 0 ? (input.pressed[p1Move.left] || (allowBoth && input.pressed[p2Move.left])) : (input.pressed[p2Move.left] || (allowBoth && input.pressed[p1Move.left]));
-    const rightTrig = selectTurn === 0 ? (input.pressed[p1Move.right] || (allowBoth && input.pressed[p2Move.right])) : (input.pressed[p2Move.right] || (allowBoth && input.pressed[p1Move.right]));
-    const upTrig = selectTurn === 0 ? (input.pressed[p1Move.up] || (allowBoth && input.pressed[p2Move.up])) : (input.pressed[p2Move.up] || (allowBoth && input.pressed[p1Move.up]));
-    const downTrig = selectTurn === 0 ? (input.pressed[p1Move.down] || (allowBoth && input.pressed[p2Move.down])) : (input.pressed[p2Move.down] || (allowBoth && input.pressed[p1Move.down]));
-
-    if (leftTrig) selectedFighters[selectTurn] = moveCursor(cur, "left");
-    else if (rightTrig) selectedFighters[selectTurn] = moveCursor(cur, "right");
-    else if (upTrig) selectedFighters[selectTurn] = moveCursor(cur, "up");
-    else if (downTrig) selectedFighters[selectTurn] = moveCursor(cur, "down");
-
-    if (mouseClick) {
-      const cc = cardAt(mouseClick.x, mouseClick.y);
-      if (cc >= 0) {
-        selectedFighters[selectTurn] = cc;
+    // CPUターンは自動選択（一定間隔でキャラを決定して確定）
+    if (selectTurn >= humanPlayers && !trainingMode && !netMode) {
+      window._cpuSelectFrame = (window._cpuSelectFrame || 0) + 1;
+      // 120フレーム（2秒）ごとにCPUキャラをランダム決定
+      if (window._cpuSelectFrame % 120 === 0) {
+        selectedFighters[selectTurn] = Math.floor(Math.random() * getSelectSlots().length);
         confirmSelection();
       }
-    }
+      // CPUターンは人間のキー操作を受け付けない
+    } else {
+      const mv = pMove[selectTurn] || pMove[0];
+      const leftTrig = input.pressed[mv.left];
+      const rightTrig = input.pressed[mv.right];
+      const upTrig = input.pressed[mv.up];
+      const downTrig = input.pressed[mv.down];
 
-    // キャラ決めの決定は元のまま維持
-    if (input.pressed["z"]) confirmSelection();
-    else if (selectTurn === 0 && (input.pressed["f"] || (netMode && input.pressed["Enter"]))) confirmSelection();
-    else if (selectTurn === 1 && (input.pressed["Enter"] || (vsCPU && input.pressed["f"]))) confirmSelection();
+      if (leftTrig) selectedFighters[selectTurn] = moveCursor(cur, "left");
+      else if (rightTrig) selectedFighters[selectTurn] = moveCursor(cur, "right");
+      else if (upTrig) selectedFighters[selectTurn] = moveCursor(cur, "up");
+      else if (downTrig) selectedFighters[selectTurn] = moveCursor(cur, "down");
+
+      if (mouseClick) {
+        const cc = cardAt(mouseClick.x, mouseClick.y);
+        if (cc >= 0) {
+          selectedFighters[selectTurn] = cc;
+          confirmSelection();
+        }
+      }
+
+      // キャラ決めの決定（各プレイヤーの対応キー）
+      const decideKeys = ["z", "f", "u", "t"];
+      if (input.pressed[decideKeys[selectTurn] || "z"]) confirmSelection();
+    }
   } else if (screen === "stage") {
     if (input.pressed["x"] || (mouseClick && mouseClick.x >= 24 && mouseClick.x <= 132 && mouseClick.y >= 24 && mouseClick.y <= 58)) {
       screen = "select";
@@ -9974,10 +10404,17 @@ function updateMenus() {
 function confirmSelection() {
   if (trainingMode || netMode) {
     startStageSelect();
-  } else if (selectTurn === 0) {
-    selectTurn = 1;
   } else {
-    startStageSelect();
+    const humanPlayers = matchPlayerCount - matchCpuCount;
+    if (selectTurn < humanPlayers - 1) {
+      selectTurn++;
+    } else {
+      // 全員決定：CPU分を自動埋めしてステージ選択へ
+      for (let i = humanPlayers; i < matchPlayerCount; i++) {
+        selectedFighters[i] = selectedFighters[i] || RANDOM_INDEX;
+      }
+      startStageSelect();
+    }
   }
 }
 
@@ -10459,17 +10896,17 @@ function drawRadarMinimap() {
   ctx.restore();
 }
 
-function drawHUDPanel(p, x, label) {
+function drawHUDPanel(p, x, y, label) {
   const hasLimit = !!p.fighter.limitBreak;
   const accent = uiAccent(p.fighter, p.color);
+  const panelH = hasLimit ? 88 : 76;
   ctx.save();
-  // パネル内の文字はすべて左揃え。前の画面からの揃え指定が残ると左右にずれるため固定する
   ctx.textAlign = "left";
   ctx.fillStyle = "rgba(9,10,25,.68)";
-  drawRoundRect(x, 12, 235, hasLimit ? 88 : 76, 9); ctx.fill();
+  drawRoundRect(x, y, 235, panelH, 9); ctx.fill();
   // 名前は白文字＋黒フチで読みやすく、キャラ色は左の帯で示す
   ctx.fillStyle = accent;
-  drawRoundRect(x + 6, 19, 4, 18, 2); ctx.fill();
+  drawRoundRect(x + 6, y + 7, 4, 18, 2); ctx.fill();
   ctx.font = "bold 13px sans-serif";
   let extraTag = p.wasRandom && !p.isSandbag ? " (RND)" : "";
   if (p.fighter.name === "ソアラ") {
@@ -10483,41 +10920,41 @@ function drawHUDPanel(p, x, label) {
   }
   const hudText = label + " " + p.fighter.name + extraTag;
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.85)"; ctx.lineJoin = "round";
-  ctx.strokeText(hudText, x + 16, 32, 212);
+  ctx.strokeText(hudText, x + 16, y + 20, 212);
   ctx.fillStyle = "#ffffff";
-  ctx.fillText(hudText, x + 16, 32, 212);
+  ctx.fillText(hudText, x + 16, y + 20, 212);
 
   const shade = Math.max(70, 255 - p.damage * 1.25);
   ctx.fillStyle = `rgb(255,${shade},${shade})`;
   ctx.font = "bold 26px sans-serif";
-  ctx.fillText(formatDamagePercent(p.damage), x + 10, 62);
+  ctx.fillText(formatDamagePercent(p.damage), x + 10, y + 50);
 
   if (trainingMode) {
     ctx.fillStyle = "#ffe38a";
     ctx.font = "bold 16px sans-serif";
-    ctx.fillText("∞ STOCK", x + 140, 56);
+    ctx.fillText("∞ STOCK", x + 140, y + 44);
   } else {
     for (let i = 0; i < 3; i++) {
       ctx.globalAlpha = i < p.stocks ? 1 : .25;
       ctx.fillStyle = i < p.stocks ? accent : "#a9a9b8";
-      ctx.beginPath(); ctx.arc(x + 145 + i * 20, 51, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 145 + i * 20, y + 39, 7, 0, Math.PI * 2); ctx.fill();
     }
   }
 
   ctx.globalAlpha = 1;
-  ctx.fillStyle = "rgba(0,0,0,.48)"; ctx.fillRect(x + 10, 72, 210, 5);
+  ctx.fillStyle = "rgba(0,0,0,.48)"; ctx.fillRect(x + 10, y + 60, 210, 5);
   ctx.fillStyle = p.shieldHP > 30 ? "#61e0c2" : "#ff6262";
-  ctx.fillRect(x + 10, 72, 210 * (p.shieldHP / 100), 5);
+  ctx.fillRect(x + 10, y + 60, 210 * (p.shieldHP / 100), 5);
 
   if (hasLimit) {
     const lim = Math.min(100, p.limit || 0);
     const full = lim >= 100;
-    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(x + 50, 84, 170, 8);
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(x + 50, y + 72, 170, 8);
     ctx.fillStyle = full ? (Math.floor(Date.now() / 120) % 2 ? "#bfe6ff" : "#4fb3ff") : "#3a8be0";
-    ctx.fillRect(x + 50, 84, 170 * (lim / 100), 8);
+    ctx.fillRect(x + 50, y + 72, 170 * (lim / 100), 8);
     ctx.fillStyle = full ? "#bfe6ff" : "#9ecbff";
     ctx.font = "bold 10px sans-serif";
-    ctx.fillText(full ? "LIMIT!" : "LIMIT", x + 10, 92);
+    ctx.fillText(full ? "LIMIT!" : "LIMIT", x + 10, y + 80);
   }
   ctx.restore();
 }
@@ -10878,8 +11315,14 @@ function drawHUD() {
     : netMode
     ? `${onlineNames[1] || "P2"}${netRole === "guest" ? "(あなた)" : ""}`
     : (players[1].isSandbag ? "練習" : (players[1].isCPU ? `CPU Lv.${players[1].cpuLevel}` : "P2"));
-  drawHUDPanel(players[0], 18, p1Label);
-  drawHUDPanel(players[1], VIEW_W - 253, p2Label);
+  const p3Label = netMode ? (onlineNames[2] || "P3") : (players[2] && players[2].isCPU ? `CPU Lv.${players[2].cpuLevel}` : "P3");
+  const p4Label = netMode ? (onlineNames[3] || "P4") : (players[3] && players[3].isCPU ? `CPU Lv.${players[3].cpuLevel}` : "P4");
+
+  // 4隅にHUD配置（2〜4人対応）
+  drawHUDPanel(players[0], 18, 12, p1Label);
+  if (players.length > 1) drawHUDPanel(players[1], VIEW_W - 253, 12, p2Label);
+  if (players.length > 2) drawHUDPanel(players[2], 18, VIEW_H - 130, p3Label);
+  if (players.length > 3) drawHUDPanel(players[3], VIEW_W - 253, VIEW_H - 130, p4Label);
   drawRadarMinimap();
   drawOffscreenLoupes();
   drawBottomBanner();
@@ -10900,21 +11343,19 @@ function getCameraTarget() {
 
 function drawBattle(up) {
   resetCanvasAndDrawSky();
-  if (players.length === 2) {
-    const t = getCameraTarget();
-    // 下方向への撃墜（メテオ）判定を広げ、落下中の相手をカメラが追いかける
-    const falling = players.find(p => p.alive && p.hitstun > 0 && p.vy > 6);
-    if (falling) {
-      const fy = falling.y + falling.h / 2 - VIEW_H * .62;
-      const fTarget = Math.max(-260, Math.min(VIEW_H - 120, fy));
-      camY += (fTarget - camY) * .10;
-      const fcx = falling.x + falling.w / 2;
-      const fx = Math.max(-BLAST_X + 35, Math.min(VIEW_W + BLAST_X - VIEW_W - 35, fcx - VIEW_W / 2));
-      camX += (fx - camX) * .10;
-    } else {
-      camX += (t.x - camX) * .12;
-      camY += (t.y - camY) * .12;
-    }
+  const t = getCameraTarget();
+  // 下方向への撃墜（メテオ）判定を広げ、落下中の相手をカメラが追いかける
+  const falling = players.find(p => p.alive && p.hitstun > 0 && p.vy > 6);
+  if (falling) {
+    const fy = falling.y + falling.h / 2 - VIEW_H * .62;
+    const fTarget = Math.max(-260, Math.min(VIEW_H - 120, fy));
+    camY += (fTarget - camY) * .10;
+    const fcx = falling.x + falling.w / 2;
+    const fx = Math.max(-BLAST_X + 35, Math.min(VIEW_W + BLAST_X - VIEW_W - 35, fcx - VIEW_W / 2));
+    camX += (fx - camX) * .10;
+  } else {
+    camX += (t.x - camX) * .12;
+    camY += (t.y - camY) * .12;
   }
   const shake = cameraShake;
   const shakeX = shake > .15 ? (Math.random() - .5) * shake * 2 : 0;
@@ -10945,16 +11386,14 @@ function drawBattle(up) {
   drawStage();
   drawEffects(up);
   drawProjectiles();
-  if (players.length === 2) {
-    if (storyBattle && storyCrowd.length) for (const e of storyCrowd) if (e !== players[1]) e.draw();
-    players[0].draw();
-    players[1].draw();
-    if (settings.showHitboxes) {
-      for (const hbPlayer of players) drawCharacterHitboxes(hbPlayer);
-      if (storyBattle && storyCrowd.length) for (const e of storyCrowd) if (e !== players[1]) drawCharacterHitboxes(e);
-    }
-    if (netMode) drawOnlineNameplates();
+  // 全プレイヤーを描画（2〜4人対応）
+  if (storyBattle && storyCrowd.length) for (const e of storyCrowd) if (e !== players[1]) e.draw();
+  for (const p of players) p.draw();
+  if (settings.showHitboxes) {
+    for (const hbPlayer of players) drawCharacterHitboxes(hbPlayer);
+    if (storyBattle && storyCrowd.length) for (const e of storyCrowd) if (e !== players[1]) drawCharacterHitboxes(e);
   }
+  if (netMode) drawOnlineNameplates();
   ctx.restore();
 
   if (zoomAmount > 0.02) {
@@ -10989,7 +11428,8 @@ function getTitleEntries() {
     { id: "vs2p", label: "1P vs 2P", sub: `2人で対戦 （P1: ${p1MoveHint}・${formatKeyLabel(controls.p1.weak)} ／ P2: ${p2MoveHint}・${formatKeyLabel(controls.p2.weak)}）`, color: "#f6c85f" },
     { id: "vscpu", label: "1P vs CPU", sub: "CPUと対戦 （強さはキャラ選択画面のTabで切替）", color: "#74b9ff" },
     { id: "training", label: "練習モード", sub: "サンドバッグでコンボ・撃墜の練習", color: "#8de0a6" },
-    { id: "online", label: "友達とプレイ", sub: "別端末でオンライン対戦 （キャラ選択 → ステージ選択 → パスワード入力）", color: "#37e0a1" }
+    { id: "online", label: "友達とプレイ", sub: "別端末でオンライン対戦 （キャラ選択 → ステージ選択 → パスワード入力）", color: "#37e0a1" },
+    { id: "online_match", label: "誰かとプレイ", sub: "待機中のプレイヤーと自動マッチング （マッチメイキングサーバー利用）", color: "#ff6b6b" }
   ];
   if (isStoryUnlocked()) entries.push({ id: "story", label: "ストーリー", sub: "情け無用組手・100人組手…そして別次元の堕天使のもとへ", color: "#ff7fb0" });
   entries.push(
@@ -11005,6 +11445,7 @@ function getTitleEntries() {
 function activateTitleEntry(id) {
   const modeIndex = { vs2p: 0, vscpu: 1, training: 2, online: 3 }[id];
   if (modeIndex !== undefined) { beginTitleMode(modeIndex); return; }
+  if (id === "online_match") { startOnlineMatchmaking(); return; }
   if (id === "story") openStoryMenu();
   else if (id === "help") { screen = "helpMenu"; helpMenuCursor = 0; }
   else if (id === "achievements") { screen = "achievements"; achievementPage = 0; }
@@ -12289,11 +12730,18 @@ function gameLoop() {
       if (countdownFrame < COUNTDOWN_END_FRAME) countdownFrame++;
       if (countdownFrame >= COUNTDOWN_GO_FRAME && !handleTrainingShortcuts()) {
         updateStagePlatforms();
-        players[0].update(input, players[1]);
-        const p2Input = (players[1].isCPU || players[1].isSandbag) ? createCPUInput(players[1], players[0]) : input;
-        players[1].update(p2Input, players[0]);
+        // 4人対応：全プレイヤーを順番に更新
+        for (let i = 0; i < players.length; i++) {
+          const p = players[i];
+          if (!p.alive) continue;
+          // 相手は次のプレイヤー（簡易：4人対戦では隣接するプレイヤーをターゲットに）
+          const target = players[(i + 1) % players.length];
+          const pInput = (p.isCPU || p.isSandbag) ? createCPUInput(p, target) : input;
+          p.update(pInput, target);
+        }
         updateProjectiles(players);
-        if (!trainingMode && (!players[0].alive || !players[1].alive)) {
+        const alive = players.filter(p => p.alive);
+        if (!trainingMode && alive.length <= 1) {
           finishMatchAchievements();
           screen = "results";
         }
@@ -12400,10 +12848,9 @@ try {
 applyStoryReturnParam();
 gameLoop();
 
-}
-
 startMoneyBrothers();
 
     </script>
-  </body>
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
