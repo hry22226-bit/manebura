@@ -6373,7 +6373,9 @@ function hidePasswordModal() {
 
 // ---------- 誰かとプレイ（マッチメイキング） ----------
 function startOnlineMatchmaking() {
-  if (mmStatus !== "idle") return;
+  if (mmStatus !== "idle") {
+    stopOnlineMatchmaking();
+  }
   netMode = true;
   closeNet();
   netRole = null;
@@ -6414,7 +6416,7 @@ function stopOnlineMatchmaking() {
 
 function mmConnect() {
   // プレビュー環境ではポート番号がホスト名に含まれる（例: 8080-xxx.e2b.app）
-  // mmサーバーは8081ポートなので、ホスト名からsandboxIdを抽出してポートを置き換える
+  // Render Web Service は wss://okanehosii-server.onrender.com/mm で接続
   let wsUrl;
   const hostname = window.location.hostname;
   if (hostname.includes("e2b.app")) {
@@ -6422,6 +6424,8 @@ function mmConnect() {
     const sandboxId = parts.slice(1).join("-");
     const wsPort = "8081";
     wsUrl = "wss://" + wsPort + "-" + sandboxId + "/mm";
+  } else if (hostname.includes("onrender.com")) {
+    wsUrl = "wss://okanehosii-server.onrender.com/mm";
   } else {
     wsUrl = (window.location.protocol === "https:" ? "wss:" : "ws:") + "//" + window.location.hostname + ":8081/mm";
   }
@@ -6450,20 +6454,39 @@ function mmConnect() {
       } catch (err) {}
     };
     mmWs.onerror = () => {
-      mmStatusText.textContent = "サーバー接続に失敗しました。";
+      mmStatusText.textContent = "サーバーに接続できませんでした。\n（オンライン対戦サーバーが起動していない可能性があります）";
       mmStatus = "error";
-      setTimeout(() => { stopOnlineMatchmaking(); }, 2000);
+      mmProgressBar.style.width = "100%";
+      mmCountdown.textContent = "接続失敗";
+      setTimeout(() => {
+        stopOnlineMatchmaking();
+        mmModal.hidden = true;
+        mmStatus = "idle";
+      }, 3000);
     };
     mmWs.onclose = () => {
       mmWs = null;
       if (mmStatus === "waiting") {
         mmStatusText.textContent = "サーバーとの接続が切れました。";
+        mmProgressBar.style.width = "100%";
+        mmCountdown.textContent = "切断";
+        setTimeout(() => {
+          stopOnlineMatchmaking();
+          mmModal.hidden = true;
+          mmStatus = "idle";
+        }, 3000);
       }
     };
   } catch (e) {
     mmStatusText.textContent = "WebSocketが利用できません。";
     mmStatus = "error";
-    setTimeout(() => { stopOnlineMatchmaking(); }, 2000);
+    mmProgressBar.style.width = "100%";
+    mmCountdown.textContent = "エラー";
+    setTimeout(() => {
+      stopOnlineMatchmaking();
+      mmModal.hidden = true;
+      mmStatus = "idle";
+    }, 3000);
   }
 }
 
@@ -6478,18 +6501,22 @@ function startOnlineConnect(roomId = null, mmRole = null) {
     // マッチメイキングから直接部屋ID指定で接続
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setOnlineStatus("error", "インターネットに接続されていません。");
+      stopOnlineMatchmaking();
       return;
     }
     if (window.isSecureContext === false) {
       setOnlineStatus("error", "オンライン対戦にはHTTPSが必要です。");
+      stopOnlineMatchmaking();
       return;
     }
     if (typeof RTCPeerConnection === "undefined") {
       setOnlineStatus("error", "このブラウザーではWebRTCが使えません。");
+      stopOnlineMatchmaking();
       return;
     }
     if (typeof Peer === "undefined") {
       setOnlineStatus("error", "PeerJSを読み込めませんでした。");
+      stopOnlineMatchmaking();
       return;
     }
     closeNet();
@@ -6498,22 +6525,27 @@ function startOnlineConnect(roomId = null, mmRole = null) {
     const pw = pwInput.value.trim();
     if (!pw) {
       setOnlineStatus("error", "合言葉を入力してください。");
+      stopOnlineMatchmaking();
       return;
     }
     if ([...pw].length > 24) {
       setOnlineStatus("error", "合言葉は24文字以内で入力してください。");
+      stopOnlineMatchmaking();
       return;
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setOnlineStatus("error", "インターネットに接続されていません。接続を確認して再接続してください。");
+      stopOnlineMatchmaking();
       return;
     }
     if (window.isSecureContext === false) {
       setOnlineStatus("error", "オンライン対戦にはHTTPSが必要です。https://のURL、または開発時はlocalhostで開いてください。");
+      stopOnlineMatchmaking();
       return;
     }
     if (typeof RTCPeerConnection === "undefined") {
       setOnlineStatus("error", "このブラウザーではWebRTCが使えません。最新版のブラウザーで開いてください。");
+      stopOnlineMatchmaking();
       return;
     }
     if (typeof Peer === "undefined") {
@@ -7215,6 +7247,9 @@ let matchItemMode = true; // アイテムオン/オフ
 let matchStock = 3; // ストック数
 let matchTime = 0; // 秒（0でタイム制なし）
 let selectTurn = 0;
+// オンラインサブメニュー状態
+let onlineMenuOpen = false;
+let onlineMenuCursor = 0; // 0: 友達とプレイ / 1: 誰かとプレイ
 let selectedStage = 0;
 let camX = 0, camY = 0;
 let mouseClick = null;
@@ -10198,6 +10233,45 @@ function updateMenus() {
     return;
   }
   if (screen === "title") {
+    // オンラインサブメニューが開いている場合はそちらの入力を優先
+    if (onlineMenuOpen) {
+      if (input.pressed["w"] || input.pressed["ArrowUp"] || input.pressed["a"] || input.pressed["ArrowLeft"]) {
+        onlineMenuCursor = (onlineMenuCursor + 1) % 2;
+      }
+      if (input.pressed["s"] || input.pressed["ArrowDown"] || input.pressed["d"] || input.pressed["ArrowRight"]) {
+        onlineMenuCursor = (onlineMenuCursor + 1) % 2;
+      }
+      if (input.pressed["z"] || input.pressed["Enter"] || input.pressed["Space"]) {
+        if (onlineMenuCursor === 0) {
+          onlineMenuOpen = false;
+          beginTitleMode(3);
+        } else {
+          onlineMenuOpen = false;
+          startOnlineMatchmaking();
+        }
+        return;
+      }
+      if (input.pressed["x"]) {
+        onlineMenuOpen = false;
+        return;
+      }
+      if (mouseClick) {
+        const subY = VIEW_H / 2 - 20;
+        const bw = 320, bh = 40;
+        if (mouseClick.x >= VIEW_W / 2 - 160 && mouseClick.x <= VIEW_W / 2 + 160) {
+          if (mouseClick.y >= subY && mouseClick.y <= subY + bh) {
+            onlineMenuOpen = false;
+            beginTitleMode(3);
+          } else if (mouseClick.y >= subY + 60 && mouseClick.y <= subY + 60 + bh) {
+            onlineMenuOpen = false;
+            startOnlineMatchmaking();
+          }
+        }
+        return;
+      }
+      return;
+    }
+
     const titleEntries = getTitleEntries();
     const titleCount = titleEntries.length;
     if (titleCursor >= titleCount) titleCursor = 0;
@@ -11465,8 +11539,7 @@ function getTitleEntries() {
     { id: "vs2p", label: "1P vs 2P", sub: `2人で対戦 （P1: ${p1MoveHint}・${formatKeyLabel(controls.p1.weak)} ／ P2: ${p2MoveHint}・${formatKeyLabel(controls.p2.weak)}）`, color: "#f6c85f" },
     { id: "vscpu", label: "1P vs CPU", sub: "CPUと対戦 （強さはキャラ選択画面のTabで切替）", color: "#74b9ff" },
     { id: "training", label: "練習モード", sub: "サンドバッグでコンボ・撃墜の練習", color: "#8de0a6" },
-    { id: "online", label: "友達とプレイ", sub: "別端末でオンライン対戦 （キャラ選択 → ステージ選択 → パスワード入力）", color: "#37e0a1" },
-    { id: "online_match", label: "誰かとプレイ", sub: "待機中のプレイヤーと自動マッチング （マッチメイキングサーバー利用）", color: "#ff6b6b" }
+    { id: "online_sub", label: "オンライン対戦", sub: "友達とプレイ / 誰かとプレイ を選択", color: "#37e0a1" }
   ];
   if (isStoryUnlocked()) entries.push({ id: "story", label: "ストーリー", sub: "情け無用組手・100人組手…そして別次元の堕天使のもとへ", color: "#ff7fb0" });
   entries.push(
@@ -11480,9 +11553,9 @@ function getTitleEntries() {
 }
 
 function activateTitleEntry(id) {
-  const modeIndex = { vs2p: 0, vscpu: 1, training: 2, online: 3 }[id];
+  const modeIndex = { vs2p: 0, vscpu: 1, training: 2 }[id];
   if (modeIndex !== undefined) { beginTitleMode(modeIndex); return; }
-  if (id === "online_match") { startOnlineMatchmaking(); return; }
+  if (id === "online_sub") { onlineMenuOpen = true; onlineMenuCursor = 0; return; }
   if (id === "story") openStoryMenu();
   else if (id === "help") { screen = "helpMenu"; helpMenuCursor = 0; }
   else if (id === "achievements") { screen = "achievements"; achievementPage = 0; }
@@ -11614,6 +11687,48 @@ function drawTitleScreen() {
   ctx.fillStyle = "#ffe38a";
   ctx.font = "bold 13px sans-serif";
   ctx.fillText("▲▼ で選択　／　Z（または Enter・クリック）で決定", VIEW_W / 2, 487);
+
+  // オンラインサブメニュー
+  if (onlineMenuOpen) {
+    ctx.fillStyle = "rgba(5, 8, 24, 0.85)";
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffe38a";
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText("オンライン対戦", VIEW_W / 2, VIEW_H / 2 - 70);
+
+    const subEntries = [
+      { id: "online", label: "友達とプレイ", sub: "パスワード入力で友達と対戦", color: "#37e0a1" },
+      { id: "online_match", label: "誰かとプレイ", sub: "マッチメイキングで自動マッチ", color: "#ff6b6b" }
+    ];
+
+    for (let i = 0; i < subEntries.length; i++) {
+      const b = subEntries[i];
+      const active = onlineMenuCursor === i;
+      const bx = VIEW_W / 2 - 160;
+      const by = VIEW_H / 2 - 20 + i * 60;
+      const bw = 320, bh = 40;
+
+      ctx.fillStyle = active ? b.color : "rgba(40, 48, 78, 0.9)";
+      drawRoundRect(bx, by, bw, bh, 10); ctx.fill();
+      ctx.strokeStyle = active ? "#ffffff" : "#556077";
+      ctx.lineWidth = active ? 3 : 1.5;
+      drawRoundRect(bx, by, bw, bh, 10); ctx.stroke();
+
+      ctx.fillStyle = active ? "#1a1a2e" : "#ffffff";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(b.label, VIEW_W / 2, by + bh / 2 + 6);
+
+      ctx.fillStyle = "#b8bfd8";
+      ctx.font = "11px sans-serif";
+      ctx.fillText(b.sub, VIEW_W / 2, by + bh / 2 + 24);
+    }
+
+    ctx.fillStyle = "#cdd1e2";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("▲▼ で選択 / Z で決定 / X で戻る", VIEW_W / 2, VIEW_H / 2 + 80);
+  }
+
   ctx.globalAlpha = 1;
   ctx.restore();
   } catch (e) {
@@ -12965,6 +13080,6 @@ startMoneyBrothers();
 gameLoop();
 
     </script>
-  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6ac916b6ffa1b46',t:'MTc5NzQxMjM2NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6ac916b6ffa1b46',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6ada42088a35bf8',t:'MTc5NzQyMzYxNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6ada42088a35bf8',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
