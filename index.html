@@ -784,18 +784,13 @@ body.story-boss #story-feathers {
 let isGameRunning = false;
 
 function startMoneyBrothers() {
+  "use strict";
   if (isGameRunning) return;
   isGameRunning = true;
-
-
-"use strict";
+}
 
 const canvas = document.getElementById("game");
-if (!canvas) {
-  isGameRunning = false;
-  return;
-}
-let ctx = canvas.getContext("2d");
+let ctx = canvas ? canvas.getContext("2d") : null;
 
 const VIEW_W = 900;
 const VIEW_H = 500;
@@ -6530,7 +6525,7 @@ function startOnlineConnect(roomId = null, mmRole = null) {
   }
 
   const finalRoomId = roomId || roomIdFromPassword(pwInput.value.trim());
-  const roomId = finalRoomId;
+  const resolvedRoomId = finalRoomId;
   const myFighter = resolveFighterIndex(selectedFighters[0]);
   const myWasRandom = selectedFighters[0] === RANDOM_INDEX;
   const myStageChoice = selectedStage;
@@ -6539,7 +6534,7 @@ function startOnlineConnect(roomId = null, mmRole = null) {
   // 先に入った方が roomId でホストになり、既にホストがいればゲストとして接続
   let peer;
   try {
-    peer = new Peer(roomId, {
+    peer = new Peer(resolvedRoomId, {
       debug: 1,
       config: {
         iceServers: [
@@ -6562,8 +6557,8 @@ function startOnlineConnect(roomId = null, mmRole = null) {
     clearNetConnectTimeout();
     becameHost = true;
     netRole = mmRole || "host";
-    if (roomId && mmRole) {
-      setOnlineStatus("waiting", `マッチング成立！部屋に参加しました（部屋: ${roomId}）。相手の対戦設定を待っています…`, false, true);
+    if (resolvedRoomId && mmRole) {
+      setOnlineStatus("waiting", `マッチング成立！部屋に参加しました（部屋: ${resolvedRoomId}）。相手の対戦設定を待っています…`, false, true);
     } else {
       setOnlineStatus("waiting", `部屋を作成しました。相手待ち（合言葉: ${pw}）。友達に合言葉を伝えてください。60秒でタイムアウトします。`, false, true);
     }
@@ -6586,7 +6581,7 @@ function startOnlineConnect(roomId = null, mmRole = null) {
       clearNetConnectTimeout();
       try { peer.destroy(); } catch (e) {}
       netPeer = null;
-      connectAsGuest(roomId, myFighter, myWasRandom, myStageChoice);
+      connectAsGuest(resolvedRoomId, myFighter, myWasRandom, myStageChoice);
       return;
     }
     failOnlineConnection(describePeerError(err));
@@ -7196,7 +7191,6 @@ window.addEventListener("blur", () => {
   for (const k of Object.keys(input)) { if (k !== "pressed") input[k] = false; }
   input.pressed = Object.create(null);
 });
-}
 
 let screen = "title";
 let titleCursor = 0;
@@ -7205,7 +7199,16 @@ let trainingMode = false;
 let cpuLevel = 1;
 let players = [];
 let selectedFighters = [0, RANDOM_INDEX, RANDOM_INDEX, RANDOM_INDEX];
+// 各プレイヤーの種類："human" / "cpu" / "none"（P1〜P4）
+let playerTypes = ["human", "human", "none", "none"];
+// CPUレベル（各プレイヤー用）
 let cpuLevels = [1, 1, 1, 1];
+// 合計人数（playerTypes から自動計算）
+function updateMatchCounts() {
+  matchPlayerCount = playerTypes.filter(t => t === "human").length;
+  matchCpuCount = playerTypes.filter(t => t === "cpu").length;
+  if (matchPlayerCount < 1) matchPlayerCount = 1; // 最低1人は人間
+}
 let matchPlayerCount = 2; // 1〜4
 let matchCpuCount = 0; // 0〜3
 let matchItemMode = true; // アイテムオン/オフ
@@ -9911,9 +9914,11 @@ function resolveFighterIndex(sel) {
 function startMatch() {
   loadStage(selectedStage);
   // プレイ人数：人間 + CPU の合計
-  const humanCount = Math.max(1, matchPlayerCount - matchCpuCount);
-  const cpuCount = Math.min(matchCpuCount, matchPlayerCount - humanCount);
-  const total = humanCount + cpuCount;
+  // プレイ人数：playerTypes から人間/CPUを計算
+  const activeIndices = playerTypes.map((t, i) => t !== "none" ? i : -1).filter(i => i >= 0);
+  const humanCount = activeIndices.filter(i => playerTypes[i] === "human").length;
+  const cpuCount = activeIndices.filter(i => playerTypes[i] === "cpu").length;
+  const total = activeIndices.length;
 
   // 4人までの開始X位置（画面に分散）
   const startXs = [450];
@@ -9922,12 +9927,13 @@ function startMatch() {
   if (total >= 4) startXs = [180, 420, 660, 900 - 180];
 
   players = [];
-  for (let i = 0; i < total; i++) {
-    const isCpu = i >= humanCount;
-    const fIdx = resolveFighterIndex(selectedFighters[i] !== undefined ? selectedFighters[i] : RANDOM_INDEX);
-    const isRandom = (selectedFighters[i] || RANDOM_INDEX) === RANDOM_INDEX;
-    const lvl = isCpu ? (cpuLevels[i] || 1) : 1;
-    players.push(new Player(startXs[i], fIdx, i, isRandom, isCpu, lvl, false));
+  for (let slot = 0; slot < total; slot++) {
+    const pIdx = activeIndices[slot];
+    const isCpu = playerTypes[pIdx] === "cpu";
+    const fIdx = resolveFighterIndex(selectedFighters[pIdx] !== undefined ? selectedFighters[pIdx] : RANDOM_INDEX);
+    const isRandom = (selectedFighters[pIdx] || RANDOM_INDEX) === RANDOM_INDEX;
+    const lvl = isCpu ? (cpuLevels[pIdx] || 1) : 1;
+    players.push(new Player(startXs[slot], fIdx, pIdx, isRandom, isCpu, lvl, false));
   }
 
   Player.updateColors(players);
@@ -9962,7 +9968,7 @@ function getSelectCardLayout() {
   const revealed = rikaRevealed;
   const total = getSelectCardTotal();
   const cols = total > 18 ? 10 : (total > 16 ? 9 : 8);
-  const compact = total > 20;
+  const compact = total > 24;
   const x0 = 22, y0 = compact ? 88 : 94, gapX = 6, rowStep = compact ? 118 : 150;
   const w = (VIEW_W - x0 * 2 - (cols - 1) * gapX) / cols;
   const h = compact ? 108 : 140;
@@ -10236,10 +10242,41 @@ function updateMenus() {
       cycleCPUMode();
       if (trainingMode && selectTurn > 0) selectTurn = Math.max(0, selectTurn - 1);
     }
-    if (!netMode && mouseClick && mouseClick.x >= 600 && mouseClick.x <= 875 && mouseClick.y >= 22 && mouseClick.y <= 64) {
+    if (!netMode && mouseClick && mouseClick.x >= 600 && mouseClick.x <= 875 && mouseClick.y >= 22 && mouseClick.y <= 50) {
       cycleCPUMode();
       if (trainingMode && selectTurn > 0) selectTurn = Math.max(0, selectTurn - 1);
-      return;
+    } else if (!netMode && mouseClick) {
+      // パネルクリック：人間/CPU/なし をサイクル（スマブラ風）
+      const panelW = 200, panelGap = 12, panelStartX = 20, panelY = 330;
+      for (let p = 0; p < 4; p++) {
+        const px = panelStartX + p * (panelW + panelGap);
+        // タイプ切り替えボタン領域（人間→CPU→なし→人間）
+        if (mouseClick.x >= px + 12 && mouseClick.x <= px + 70 &&
+            mouseClick.y >= panelY + 62 && mouseClick.y <= panelY + 84) {
+          const types = ["human", "cpu", "none"];
+          const cur = types.indexOf(playerTypes[p]);
+          playerTypes[p] = types[(cur + 1) % 3];
+          updateMatchCounts();
+          vsCPU = matchCpuCount > 0;
+          break;
+        }
+        // CPUレベル+
+        if (playerTypes[p] === "cpu" &&
+            mouseClick.x >= px + 110 && mouseClick.x <= px + 128 &&
+            mouseClick.y >= panelY + 68 && mouseClick.y <= panelY + 82) {
+          cpuLevels[p] = Math.min(3, cpuLevels[p] + 1);
+          break;
+        }
+        // CPUレベル-
+        if (playerTypes[p] === "cpu" &&
+            mouseClick.x >= px + 130 && mouseClick.x <= px + 148 &&
+            mouseClick.y >= panelY + 68 && mouseClick.y <= panelY + 82) {
+          cpuLevels[p] = Math.max(1, cpuLevels[p] - 1);
+          break;
+        }
+      }
+      vsCPU = matchCpuCount > 0;
+      if (trainingMode && selectTurn > 0) selectTurn = Math.max(0, selectTurn - 1);
     }
 
     // プレイヤー別の移動キー（4人対応）
@@ -11485,6 +11522,7 @@ function drawTitleScreen() {
   resetCanvasAndDrawSky();
   const t = Date.now() / 1000;
 
+  try {
   ctx.save();
   ctx.fillStyle = "rgba(5, 8, 24, 0.74)";
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -11578,6 +11616,14 @@ function drawTitleScreen() {
   ctx.fillText("▲▼ で選択　／　Z（または Enter・クリック）で決定", VIEW_W / 2, 487);
   ctx.globalAlpha = 1;
   ctx.restore();
+  } catch (e) {
+    ctx.fillStyle = "#ff4444";
+    ctx.font = "bold 16px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("タイトル描画エラー: " + e.message, VIEW_W / 2, VIEW_H / 2);
+    ctx.fillText("コンソール（F12）をご確認ください", VIEW_W / 2, VIEW_H / 2 + 30);
+    console.error("drawTitleScreen error:", e);
+  }
 }
 
 // ===== 設定画面（ボタン配置・上キーでジャンプ・システム設定） =====
@@ -12398,6 +12444,70 @@ function drawCharacterSelect() {
       : (vsCPU ? `対戦相手: CPU Lv.${cpuLevel} (Tabで切替)` : "対戦相手: P2 人間 (Tabで切替)"));
   ctx.fillText(modeText, 735, 48);
 
+  // ---------- スマブラ風プレイヤーパネル（P1〜P4） ----------
+  const panelW = 200, panelH = 130, panelGap = 12;
+  const panelStartX = 20, panelY = 330;
+  const panelTypeLabels = { human: "人間", cpu: "COM", none: "なし" };
+
+  for (let p = 0; p < 4; p++) {
+    const px = panelStartX + p * (panelW + panelGap);
+    const type = playerTypes[p];
+    const isSelected = selectTurn === p;
+    let fName = "なし";
+    if (type !== "none") {
+      if (selectedFighters[p] === RANDOM_INDEX) {
+        fName = "ランダム";
+      } else if (typeof getFighterByIndex === "function") {
+        const f = getFighterByIndex(selectedFighters[p]);
+        fName = (f && f.name) || "?";
+      } else {
+        fName = "?";
+      }
+    }
+
+    // パネル背景
+    ctx.fillStyle = isSelected ? "#ffe38a" : (type === "none" ? "#2a2c3a" : "#3a425e");
+    drawRoundRect(px, panelY, panelW, panelH, 10); ctx.fill();
+    ctx.strokeStyle = isSelected ? "#ffd700" : "#556077";
+    ctx.lineWidth = isSelected ? 3 : 1.5;
+    drawRoundRect(px, panelY, panelW, panelH, 10); ctx.stroke();
+
+    // プレイヤー番号
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText(`${p + 1}P`, px + 12, panelY + 22);
+
+    // キャラ名
+    ctx.fillStyle = type === "none" ? "#667088" : "#ffe38a";
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText(fName, px + 12, panelY + 50, panelW - 24);
+
+    // 人間/CPU/なし 切り替えボタン
+    const typeBtnW = 58, typeBtnH = 22;
+    ctx.fillStyle = type === "human" ? "#4a7c59" : (type === "cpu" ? "#7c594a" : "#44496b");
+    drawRoundRect(px + 12, panelY + 62, typeBtnW, typeBtnH, 6); ctx.fill();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1;
+    drawRoundRect(px + 12, panelY + 62, typeBtnW, typeBtnH, 6); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(panelTypeLabels[type], px + 12 + typeBtnW / 2, panelY + 62 + typeBtnH / 2 + 5);
+
+    // CPUレベル（CPU時のみ）
+    if (type === "cpu") {
+      ctx.fillStyle = "#d6deff"; ctx.font = "12px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(`Lv.${cpuLevels[p]}`, px + 80, panelY + 80);
+      // レベル変更ボタン（小さな + / -）
+      ctx.fillStyle = "#44496b";
+      drawRoundRect(px + 110, panelY + 68, 18, 14, 4); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("+", px + 110 + 9, panelY + 68 + 10);
+      drawRoundRect(px + 130, panelY + 68, 18, 14, 4); ctx.fill();
+      ctx.fillText("-", px + 130 + 9, panelY + 68 + 10);
+    }
+
+    // 操作方法ヒント
+    ctx.fillStyle = "#8ea4e8"; ctx.font = "10px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("クリックで切替", px + 12, panelY + panelH - 12);
+  }
+
   const sel = netMode
     ? "あなたが使うファイターを選択してください"
     : ((trainingMode ? "P1 (練習するキャラ)" : (selectTurn === 0 ? "P1" : (vsCPU ? `CPU (Lv.${cpuLevel})` : "P2"))) + " のファイターを選択");
@@ -12674,6 +12784,7 @@ function handleTrainingShortcuts() {
 }
 
 function gameLoop() {
+  try {
   const mBoundInFight = screen === "fight" && (isKeyBoundForPlayer("p1", "m") || isKeyBoundForPlayer("p2", "m"));
   if (input.pressed["m"] && screen !== "password" && screen !== "storyMini" && !rebindingTarget && !mBoundInFight) toggleSfx();
   if (screen === "fight") {
@@ -12796,6 +12907,10 @@ function gameLoop() {
   input.pressed = Object.create(null);
   mouseClick = null;
   requestAnimationFrame(gameLoop);
+  } catch (e) {
+    console.error("gameLoop error:", e);
+    alert("ゲームエラー: " + e.message + "\nコンソール（F12）をご確認ください。");
+  }
 }
 
 // 開発・デバッグ用（ポータル連携からキャラクター情報を参照するためのフック）
@@ -12846,11 +12961,10 @@ try {
 } catch (e) {}
 
 applyStoryReturnParam();
-gameLoop();
-
 startMoneyBrothers();
+gameLoop();
 
     </script>
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6ac916b6ffa1b46',t:'MTc5NzQxMjM2NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6ac916b6ffa1b46',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
