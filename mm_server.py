@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import os
 import secrets
 import string
 from websockets.server import serve
@@ -118,8 +119,9 @@ async def mm_handler(websocket):
             pass
 
 async def main():
-    async with serve(mm_handler, "0.0.0.0", 8081):
-        print("Matchmaking server listening on ws://0.0.0.0:8081/mm")
+    port = int(os.environ.get("PORT", 8081))
+    async with serve(mm_handler, "0.0.0.0", port):
+        print(f"Matchmaking server listening on ws://0.0.0.0:{port}/mm")
         await asyncio.Future()  # run forever
 
 if __name__ == "__main__":
