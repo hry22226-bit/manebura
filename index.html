@@ -6406,9 +6406,9 @@ function startOnlineMatchmaking() {
     }
   }, 1000);
 
-  // キャラ選択画面へ進む
-  screen = "select";
-  selectTurn = 0;
+  // キャラ選択画面へ進む（startCharacterSelect で初期化＋マッチング中表示をセット）
+  mmStartTime = Date.now();
+  startCharacterSelect();
 }
 
 function stopOnlineMatchmaking() {
@@ -9939,6 +9939,7 @@ window.addEventListener("resize", updateFullscreenButton);
 updateFullscreenButton();
 
 function startCharacterSelect() {
+  console.log("DEBUG startCharacterSelect: netMode=" + netMode + " mmStatus=" + mmStatus + " screen=" + screen);
   screen = "select";
   selectTurn = 0;
   // 全キャラ使用済みなら、実績画面を開いていなくても隠し実績を自動同期して解禁条件を満たす
@@ -10225,7 +10226,10 @@ function updateSettingsMenu() {
 
 function updateMenus() {
   if (screen === "password" || screen === "storyLink") return;
-  if (mmStatus === "waiting" || mmStatus === "matched") return;
+  if (mmStatus === "waiting" || mmStatus === "matched") {
+    if (screen !== "select" && screen !== "stage") return;
+    // マッチング待機中/成立後でもキャラ選択・ステージ選択の入力は受け付ける
+  }
   if (screen === "storyMenu") { updateStoryMenu(); return; }
   if (screen === "storyScene") { updateStoryScene(); return; }
   if (screen === "storyResult") { updateStoryResult(); return; }
@@ -12550,6 +12554,7 @@ function drawCharacterCard(idx) {
 }
 
 function drawCharacterSelect() {
+  console.log("DEBUG drawCharacterSelect: netMode=" + netMode + " mmStatus=" + mmStatus + " screen=" + screen);
   resetCanvasAndDrawSky();
   ctx.save();
   ctx.textAlign = "center";
@@ -13094,6 +13099,6 @@ startMoneyBrothers();
 gameLoop();
 
     </script>
-  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6adb06579ad5bf8',t:'MTc5NzQyNDExOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6adb06579ad5bf8',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6b120235c3258e6',t:'MTc5NzQ2MDE1Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6b120235c3258e6',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
