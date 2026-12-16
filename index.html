@@ -743,17 +743,17 @@ body.story-boss #story-feathers {
       </div>
       <div id="mm-modal" class="net-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mm-title">
         <h2 id="mm-title">誰かとプレイ - マッチング中</h2>
-        <p id="mm-desc" aria-live="polite">待機中のプレイヤーを探しています…</p>
+        <p id="mm-desc" aria-live="polite">2人目のプレイヤーを待っています…</p>
         <div class="mm-status">
-          <span id="mm-status-text">接続準備中</span>
+          <span id="mm-status-text">マッチメイキングサーバーに接続中…</span>
           <span id="mm-countdown" style="float:right">--</span>
         </div>
         <div class="mm-progress" style="margin-top:8px;">
           <div id="mm-progress-bar" style="width:0%;"></div>
         </div>
-        <p id="mm-hint" style="margin-top:10px; font-size:12px; color:#cdbfe6;">キャンセルするには X キーまたは「戻る」を押してください</p>
+        <p id="mm-hint" style="margin-top:10px; font-size:12px; color:#cdbfe6;">※ 他のプレイヤーがマッチングするまでお待ちください。キャンセルするには「戻る」を押してください</p>
         <div class="mm-row">
-          <button id="mm-cancel-btn" type="button">← 戻る</button>
+          <button id="mm-cancel-btn" type="button">← マッチングをキャンセル</button>
         </div>
       </div>
       <div id="story-link-modal" role="dialog" aria-modal="true" aria-labelledby="story-link-title">
@@ -6386,8 +6386,9 @@ function startOnlineMatchmaking() {
   mmMyStage = selectedStage;
   mmMyName = (document.getElementById("pw-name-input") && document.getElementById("pw-name-input").value.trim()) || "プレイヤー";
 
-  mmModal.hidden = false;
-  mmDesc.textContent = "待機中のプレイヤーを探しています…";
+  // マッチングをバックグラウンドで開始（モーダルは出さずキャラ選択へ）
+  mmModal.hidden = true;
+  mmDesc.textContent = "2人目のプレイヤーを待っています…";
   mmStatusText.textContent = "マッチメイキングサーバーに接続中…";
   mmProgressBar.style.width = "0%";
   mmCountdown.textContent = "--";
@@ -6395,15 +6396,19 @@ function startOnlineMatchmaking() {
   mmConnect();
 
   mmTimer = setInterval(() => {
-    const elapsed = Math.min(60, Math.floor((Date.now() - mmStartTime) / 1000));
-    mmCountdown.textContent = `${60 - elapsed}秒`;
-    mmProgressBar.style.width = `${(elapsed / 60) * 100}%`;
-    if (elapsed >= 60) {
+    const elapsed = Math.min(30, Math.floor((Date.now() - mmStartTime) / 1000));
+    mmCountdown.textContent = `${30 - elapsed}秒`;
+    mmProgressBar.style.width = `${(elapsed / 30) * 100}%`;
+    if (elapsed >= 30) {
       stopOnlineMatchmaking();
       mmDesc.textContent = "マッチングタイムアウト。もう一度お試しください。";
       setTimeout(() => { mmModal.hidden = true; mmStatus = "idle"; }, 2000);
     }
   }, 1000);
+
+  // キャラ選択画面へ進む
+  screen = "select";
+  selectTurn = 0;
 }
 
 function stopOnlineMatchmaking() {
@@ -6446,6 +6451,10 @@ function mmConnect() {
           mmStatus = "matched";
           stopOnlineMatchmaking();
           startOnlineConnect(msg.roomId, role);
+          // マッチング成立：ステージ選択画面へ進む
+          if (screen === "select") {
+            screen = "stage";
+          }
         } else if (msg.type === "error") {
           mmStatusText.textContent = "エラー: " + (msg.message || "不明なエラー");
           mmStatus = "error";
@@ -9935,6 +9944,11 @@ function startCharacterSelect() {
   // 全キャラ使用済みなら、実績画面を開いていなくても隠し実績を自動同期して解禁条件を満たす
   try { resyncAchievementUnlocks(); } catch (e) {}
   resetRikaTypedBuffer();
+  // オンラインマッチング中の場合はキャラ選択画面に待機表示を出す
+  if (netMode && mmStatus === "waiting") {
+    // マッチング中フラグをセット（drawCharacterSelect で表示）
+    window.__mm_in_select = true;
+  }
 }
 
 function startStageSelect() {
@@ -10411,14 +10425,14 @@ function updateMenus() {
       const sc = stageCardAt(mouseClick.x, mouseClick.y);
       if (sc >= 0) {
         selectedStage = sc;
-        if (netMode) openPasswordScreen();
+        if (netMode && mmStatus !== "matched") openPasswordScreen();
         else startMatch();
         return;
       }
     }
 
     if (input.pressed["z"] || input.pressed["Enter"] || input.pressed["f"] || input.pressed["Space"]) {
-      if (netMode) openPasswordScreen();
+      if (netMode && mmStatus !== "matched") openPasswordScreen();
       else startMatch();
     }
   } else if (screen === "results") {
@@ -12553,7 +12567,7 @@ function drawCharacterSelect() {
   drawRoundRect(600, 24, 270, 38, 8); ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 13px sans-serif";
   const modeText = netMode
-    ? "🌐 友達とプレイ (1/3: キャラ選択)"
+    ? (mmStatus === "waiting" ? "🌐 誰かとプレイ - マッチング待機中…" : "🌐 友達とプレイ (1/3: キャラ選択)")
     : (trainingMode
       ? "モード: 練習 サンドバッグ (Tabで切替)"
       : (vsCPU ? `対戦相手: CPU Lv.${cpuLevel} (Tabで切替)` : "対戦相手: P2 人間 (Tabで切替)"));
@@ -13080,6 +13094,6 @@ startMoneyBrothers();
 gameLoop();
 
     </script>
-  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6ada42088a35bf8',t:'MTc5NzQyMzYxNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6ada42088a35bf8',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6adb06579ad5bf8',t:'MTc5NzQyNDExOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6adb06579ad5bf8',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
