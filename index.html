@@ -742,18 +742,31 @@ body.story-boss #story-feathers {
         <button id="pw-cancel-btn">← 戻ってやり直す</button>
       </div>
       <div id="mm-modal" class="net-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mm-title">
-        <h2 id="mm-title">誰かとプレイ - マッチング中</h2>
-        <p id="mm-desc" aria-live="polite">2人目のプレイヤーを待っています…</p>
-        <div class="mm-status">
-          <span id="mm-status-text">マッチメイキングサーバーに接続中…</span>
-          <span id="mm-countdown" style="float:right">--</span>
+        <h2 id="mm-title">誰かとプレイ - 名前入力</h2>
+        <!-- 名前入力モード -->
+        <div id="mm-name-mode">
+          <p id="mm-desc" aria-live="polite">表示される名前を入力してください（最大12文字）</p>
+          <div class="mm-row" style="margin-top:12px;">
+            <input type="text" id="mm-name-input" maxlength="12" value="プレイヤー" style="width:220px; padding:8px; font-size:14px; border-radius:6px; border:1px solid #556077; background:#1a2033; color:#fff; text-align:center;" />
+          </div>
+          <div class="mm-row" style="margin-top:16px;">
+            <button id="mm-name-ok-btn" type="button">OK → マッチング待機へ</button>
+          </div>
         </div>
-        <div class="mm-progress" style="margin-top:8px;">
-          <div id="mm-progress-bar" style="width:0%;"></div>
-        </div>
-        <p id="mm-hint" style="margin-top:10px; font-size:12px; color:#cdbfe6;">※ 他のプレイヤーがマッチングするまでお待ちください。キャンセルするには「戻る」を押してください</p>
-        <div class="mm-row">
-          <button id="mm-cancel-btn" type="button">← マッチングをキャンセル</button>
+        <!-- 待機モード（最初は非表示） -->
+        <div id="mm-waiting-mode" style="display:none;">
+          <p id="mm-waiting-desc" aria-live="polite">2人目のプレイヤーを待っています…</p>
+          <div class="mm-status">
+            <span id="mm-status-text">マッチメイキングサーバーに接続中…</span>
+            <span id="mm-countdown" style="float:right">--</span>
+          </div>
+          <div class="mm-progress" style="margin-top:8px;">
+            <div id="mm-progress-bar" style="width:0%;"></div>
+          </div>
+          <p id="mm-hint" style="margin-top:10px; font-size:12px; color:#cdbfe6;">※ 他のプレイヤーがマッチングするまでお待ちください。キャンセルするには「戻る」を押してください</p>
+          <div class="mm-row">
+            <button id="mm-cancel-btn" type="button">← マッチングをキャンセル</button>
+          </div>
         </div>
       </div>
       <div id="story-link-modal" role="dialog" aria-modal="true" aria-labelledby="story-link-title">
@@ -1885,6 +1898,14 @@ let nextProjectileId = 1;
 let cameraShake = 0;
 // ヒット時のズーム演出（原作の「ふっとばしズーム」風）
 let hitZoom = null;
+// 画面フラッシュ（強打時の白フラッシュ）
+let screenFlash = 0;
+// コンボカウンター
+let comboCounter = 0;
+let comboTimer = 0;
+// K.O.テキスト表示
+let koTextTimer = 0;
+let koTextX = 0, koTextY = 0;
 let uiNotice = "";
 let uiNoticeTimer = 0;
 
@@ -2041,7 +2062,19 @@ function spawnParticles(x, y, color, count, speed, size, grav = .12) {
   }
 }
 function spawnHitEffect(x, y, s) { spawnParticles(x, y, s ? "#ffbd45" : "#fff2a8", s ? 13 : 7, s ? 6 : 4, s ? 5 : 3, .12); }
-function spawnBurstEffect(x, y, c) { spawnParticles(x, y, c, 30, 8, 5, .10); }
+function spawnBurstEffect(x, y, c) {
+  // 大規模な爆発: 多色の粒子で派手に演出
+  const colors = [c, "#ffffff", "#ffd166", "#ff8a3a", "#c63dff"];
+  for (let i = 0; i < 45; i++) {
+    const col = colors[Math.floor(Math.random() * colors.length)];
+    const ang = Math.random() * Math.PI * 2;
+    const vel = 3 + Math.random() * 10;
+    effects.push({ x, y, vx: Math.cos(ang) * vel, vy: Math.sin(ang) * vel, life: 24 + Math.random() * 20, maxLife: 44, color: col, size: 3 + Math.random() * 4, gravity: 0.12 });
+  }
+  // 中心の白い閃光リング
+  effects.push({ type: "ring", x, y, vx: 0, vy: 0, gravity: 0, life: 16, maxLife: 16, radius: 90, color: "#ffffff" });
+  screenFlash = Math.max(screenFlash, 18);
+}
 function spawnParryEffect(x, y) { spawnParticles(x, y, "#fff27c", 18, 6, 5, .04); }
 function spawnShieldBreakEffect(x, y, c) { spawnParticles(x, y, c, 24, 7, 5, .12); }
 function spawnLandingDust(x, y, impact = .45) {
@@ -2300,12 +2333,39 @@ function applyHit(attacker, target, hitbox, stats) {
   else if (stats.coinBurst || stats.coinExplosion) impactColor = "#ffd700";
   else if (stats.dark || (attacker.fighter.weapon === "dark" && stats.special)) impactColor = "#c63dff";
   if (!noKnockback && (stats.strongEffect || isSmash || kb > 6.5)) spawnImpactEffect(impactX, impactY, kb, impactColor, dir);
+  // ---- 強打時の画面フラッシュとスパークバースト ----
+  const isStrongHit = !noKnockback && (isSmash || kb >= 10);
+  if (isStrongHit && settings.screenEffects) {
+    screenFlash = Math.max(screenFlash, Math.min(22, 8 + kb * 1.2));
+    // スパークバースト: ヒット位置から放射状に粒子を放出
+    const sparkCount = Math.min(24, 8 + Math.round(kb * 1.5));
+    for (let s = 0; s < sparkCount; s++) {
+      const ang = Math.random() * Math.PI * 2;
+      const vel = 2 + Math.random() * (6 + kb * 0.8);
+      effects.push({
+        x: impactX, y: impactY,
+        vx: Math.cos(ang) * vel, vy: Math.sin(ang) * vel,
+        life: 10 + Math.random() * 14, maxLife: 24,
+        color: isSmash ? "#ffd166" : (stats.electric ? "#9df6ff" : "#fff3b0"),
+        size: 2 + Math.random() * 3, gravity: 0.15
+      });
+    }
+  }
   const dramatic = settings.screenEffects && !noKnockback && ((isSmash && kb >= 10) || kb >= 13.5 || stats.slam);
   if (dramatic) {
     hitZoom = { x: impactX, y: impactY, frames: hitlagFrames + 10, maxFrames: hitlagFrames + 10, strength: Math.min(.45, .16 + kb * .017) };
     cameraShake = Math.max(cameraShake, Math.min(11, 3 + kb * .42));
   }
   if (!noKnockback) playSfx(stats.slam ? "slam" : ((isSmash || kb >= 10.5) ? "smash" : "hit"), .45 + kb / 16);
+  
+  // ---- コンボカウンター ----
+  if (!noKnockback && kb > 0) {
+    comboCounter++;
+    comboTimer = 60;
+  } else if (comboTimer > 0) {
+    comboTimer--;
+    if (comboTimer <= 0) comboCounter = 0;
+  }
 
   target.proneTimer = 0;
   target.pendingProne = null;
@@ -4968,6 +5028,11 @@ class Player {
       playSfx("ko", 1);
       cameraShake = Math.max(cameraShake, 9);
       spawnBurstEffect(Math.max(30, Math.min(VIEW_W - 30, this.x + this.w / 2)), Math.max(30, Math.min(VIEW_H - 30, this.y + this.h / 2)), this.color);
+      koTextTimer = 90;
+      koTextX = Math.max(100, Math.min(VIEW_W - 100, this.x + this.w / 2));
+      koTextY = Math.max(60, Math.min(VIEW_H - 100, this.y + this.h / 2));
+      comboCounter = 0;
+      comboTimer = 0;
       if (this.lastHitBy && this.lastHitAge <= 240) addAchievementProgress("kos", 1, this.lastHitBy);
       if (this.lastHitBy && this.lastHitAge <= 240 && this.lastHitBy.fighter && this.lastHitBy.fighter.isGod) this.lastHitBy.rikaHappy = 150;
       onTutorialKO(this);
@@ -6384,30 +6449,9 @@ function startOnlineMatchmaking() {
   mmRoomId = null;
   mmMyFighter = resolveFighterIndex(selectedFighters[0]);
   mmMyStage = selectedStage;
-  mmMyName = (document.getElementById("pw-name-input") && document.getElementById("pw-name-input").value.trim()) || "プレイヤー";
+  mmMyName = "プレイヤー";
 
-  // マッチングをバックグラウンドで開始（モーダルは出さずキャラ選択へ）
-  mmModal.hidden = true;
-  mmDesc.textContent = "2人目のプレイヤーを待っています…";
-  mmStatusText.textContent = "マッチメイキングサーバーに接続中…";
-  mmProgressBar.style.width = "0%";
-  mmCountdown.textContent = "--";
-
-  mmConnect();
-
-  mmTimer = setInterval(() => {
-    const elapsed = Math.min(30, Math.floor((Date.now() - mmStartTime) / 1000));
-    mmCountdown.textContent = `${30 - elapsed}秒`;
-    mmProgressBar.style.width = `${(elapsed / 30) * 100}%`;
-    if (elapsed >= 30) {
-      stopOnlineMatchmaking();
-      mmDesc.textContent = "マッチングタイムアウト。もう一度お試しください。";
-      setTimeout(() => { mmModal.hidden = true; mmStatus = "idle"; }, 2000);
-    }
-  }, 1000);
-
-  // キャラ選択画面へ進む（startCharacterSelect で初期化＋マッチング中表示をセット）
-  mmStartTime = Date.now();
+  // キャラ選択画面へ遷移（名前入力はステージ選択決定後に行う）
   startCharacterSelect();
 }
 
@@ -6497,6 +6541,57 @@ function mmConnect() {
       mmStatus = "idle";
     }, 3000);
   }
+}
+
+// ステージ選択決定後に名前入力モーダルを表示し、OK でマッチング開始
+function showNameInputModal() {
+  const mmNameInput = document.getElementById("mm-name-input");
+  const mmNameMode = document.getElementById("mm-name-mode");
+  const mmWaitingMode = document.getElementById("mm-waiting-mode");
+  const mmTitle = document.getElementById("mm-title");
+  const mmDesc = document.getElementById("mm-desc");
+
+  if (mmNameMode) mmNameMode.style.display = "block";
+  if (mmWaitingMode) mmWaitingMode.style.display = "none";
+  if (mmTitle) mmTitle.textContent = "誰かとプレイ - 名前入力";
+  mmModal.hidden = false;
+
+  if (mmNameInput) {
+    mmNameInput.value = mmMyName;
+    mmNameInput.focus();
+  }
+
+  const mmNameOkBtn = document.getElementById("mm-name-ok-btn");
+  const onOkClick = () => {
+    const nameInput = document.getElementById("mm-name-input");
+    mmMyName = (nameInput && nameInput.value.trim()) || "プレイヤー";
+    if (mmMyName.length > 12) mmMyName = mmMyName.slice(0, 12);
+
+    // 名前入力モードを非表示、待機モードを表示
+    if (mmNameMode) mmNameMode.style.display = "none";
+    if (mmWaitingMode) mmWaitingMode.style.display = "block";
+    if (mmTitle) mmTitle.textContent = "誰かとプレイ - マッチング中";
+    if (mmDesc) mmDesc.textContent = "2人目のプレイヤーを待っています…";
+    mmStatusText.textContent = "マッチメイキングサーバーに接続中…";
+    mmProgressBar.style.width = "0%";
+    mmCountdown.textContent = "--";
+
+    mmConnect();
+
+    mmTimer = setInterval(() => {
+      const elapsed = Math.min(30, Math.floor((Date.now() - mmStartTime) / 1000));
+      mmCountdown.textContent = `${30 - elapsed}秒`;
+      mmProgressBar.style.width = `${(elapsed / 30) * 100}%`;
+      if (elapsed >= 30) {
+        stopOnlineMatchmaking();
+        mmDesc.textContent = "マッチングタイムアウト。もう一度お試しください。";
+        setTimeout(() => { mmModal.hidden = true; mmStatus = "idle"; }, 2000);
+      }
+    }, 1000);
+
+    mmNameOkBtn.removeEventListener("click", onOkClick);
+  };
+  mmNameOkBtn.addEventListener("click", onOkClick);
 }
 
 function mmSend(obj) {
@@ -9962,6 +10057,8 @@ function resolveFighterIndex(sel) {
 }
 
 function startMatch() {
+  comboCounter = 0;
+  comboTimer = 0;
   loadStage(selectedStage);
   // プレイ人数：人間 + CPU の合計
   // プレイ人数：playerTypes から人間/CPUを計算
@@ -10429,14 +10526,14 @@ function updateMenus() {
       const sc = stageCardAt(mouseClick.x, mouseClick.y);
       if (sc >= 0) {
         selectedStage = sc;
-        if (netMode && mmStatus !== "matched") openPasswordScreen();
+        if (netMode && mmStatus !== "matched") showNameInputModal();
         else startMatch();
         return;
       }
     }
 
     if (input.pressed["z"] || input.pressed["Enter"] || input.pressed["f"] || input.pressed["Space"]) {
-      if (netMode && mmStatus !== "matched") openPasswordScreen();
+      if (netMode && mmStatus !== "matched") showNameInputModal();
       else startMatch();
     }
   } else if (screen === "results") {
@@ -10686,6 +10783,15 @@ function drawStage() {
 }
 
 function drawEffects(up) {
+  // ---- 画面フラッシュ（強打時の白フラッシュ） ----
+  if (screenFlash > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, screenFlash / 22);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.restore();
+    screenFlash--;
+  }
   for (let i = effects.length - 1; i >= 0; i--) {
     const e = effects[i];
     if (up) { e.x += e.vx; e.y += e.vy; e.vy += e.gravity; e.life--; }
@@ -11538,6 +11644,42 @@ function drawBattle(up) {
 
   drawHUD();
   drawAchievementToast();
+
+  // ---- K.O.テキスト表示 ----
+  if (koTextTimer > 0) {
+    const progress = 1 - koTextTimer / 90;
+    const alpha = Math.min(1, progress * 2) * Math.max(0, 1 - progress * 1.2);
+    const scale = 1 + progress * 1.5;
+    const yOffset = -progress * 60;
+    ctx.save();
+    ctx.translate(koTextX - camX, koTextY - camY + yOffset);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "#ff3333";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.textAlign = "center";
+    ctx.font = "bold 48px sans-serif";
+    ctx.strokeText("K.O.", 0, 0);
+    ctx.fillText("K.O.", 0, 0);
+    ctx.restore();
+    koTextTimer--;
+  }
+
+  // ---- コンボ表示 ----
+  if (comboCounter > 1 && comboTimer > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, comboTimer / 30);
+    ctx.fillStyle = "#ffd700";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.textAlign = "center";
+    ctx.font = "bold 28px sans-serif";
+    ctx.strokeText(comboCounter + " HIT COMBO!", VIEW_W / 2 - camX, VIEW_H / 3 - camY);
+    ctx.fillText(comboCounter + " HIT COMBO!", VIEW_W / 2 - camX, VIEW_H / 3 - camY);
+    ctx.restore();
+  }
 }
 
 // ===== タイトルメニュー（設定・実績・操作ガイドを含む7ボタン＋全実績解放時は8個） =====
@@ -13099,6 +13241,6 @@ startMoneyBrothers();
 gameLoop();
 
     </script>
-  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6b120235c3258e6',t:'MTc5NzQ2MDE1Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6b120235c3258e6',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6b5c953a8dc8b8f',t:'MTc5NzUwOTAyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6b5c953a8dc8b8f',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
